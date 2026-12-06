@@ -1799,7 +1799,7 @@ async function answerAll(page) {
       const tgs = run.tl.targets;
       const at = t => run.start + t + off;
       // 1こめ：0.05びょうで はなす → もう少し！
-      const flash = () => document.querySelector('#rhythmScreen .rhythm-hitline').dataset.kind;
+      const flash = () => document.querySelector('#rhythmLane .rh-playhead').dataset.kind;
       rhythmPress(at(tgs[0].t)); rhythmRelease(at(tgs[0].t + 0.05));
       const short = { len: tgs[0].len, flash: flash(), mark: document.querySelector('#rhythmLane .rh-note[data-n="0"]').classList.contains('short') };
       // 休符の まえの 音符：そこまで ぜんぶ ちゃんと おして、その 音符は おしたまま 休符へ → おしい！
@@ -1922,14 +1922,14 @@ async function answerAll(page) {
       const L = MODES.rhythm.levels;
       const words = (def, bars) => (rhythmScoreSVG(def, rhythmTimeline(def, bars), 9).match(/rh-kana[^>]*>[^<]*/g) || []).map(t => t.split('>')[1]).join(',');
       const kinds = def => [...new Set(rhythmTimeline(def, rhythmMakeBars(def)).clicks.map(c => c.kind))].sort().join(',');
-      const countLines = def => (rhythmScoreSVG(def, rhythmTimeline(def, rhythmMakeBars(def)), 9).match(/rh-barline count/g) || []).length;
+      const countBars = def => rhythmTimeline(def, rhythmMakeBars(def)).countBars;
       return {
         tie: words(L[10], [['tqe', 'tqq']]), dot: words(L[11], [['dq', 'q', 'r']]),
         gauge: [0.3, 0.5, 0.6, 0.75, 0.9].map(p => +rhythmGauge({ ticks: 12 }, p).toFixed(3)).join(',') + '/' + rhythmGauge({ ticks: 24 }, 0.5),
         passLine: document.querySelectorAll('#rhythmLane .rh-pass').length,
         k68: rhythmTimeline(L[17], rhythmMakeBars(L[17])).clicks.slice(0, 7).map(c => c.kind).join(','),
         k16: kinds(L[13]), kBeat: kinds(L[1]), k24: kinds(L[8]),
-        c24: countLines(L[8]), c34: countLines(L[9]), c44: countLines(L[4]),
+        c24: countBars(L[8]), c34: countBars(L[9]), c44: countBars(L[4]), c68: countBars(L[17]),
       };
     });
     ok(v.tie === 'ター,タ,ター', `タイの うしろの 音は よみがなを 書かない（${v.tie}）`);
@@ -1938,7 +1938,7 @@ async function answerAll(page) {
     ok(v.passLine === 0, 'ゲージに 目安の せんは ない');
     ok(v.k68 === 'strong,sub,sub,beat,sub,sub,strong', `6/8 の ピッは タ・ト・ト・ティ・ト・ト（${v.k68}）`);
     ok(v.k16 === 'beat,first,sub' && v.kBeat === 'beat,first' && v.k24 === 'beat,strong', `1拍めは ピ・ほかは ト・16ぶは うらの テ も・ひょうしは 1拍めが つよい（${v.k16} / ${v.kBeat} / ${v.k24}）`);
-    ok(v.c24 === 1 && v.c34 === 1 && v.c44 === 0, `はじめの カウントにも しょうせつの せん（2/4 ${v.c24}・3/4 ${v.c34}・4/4 ${v.c44}）`);
+    ok(v.c44 === 2 && v.c34 === 2 && v.c68 === 2 && v.c24 === 4, `はじめの カウントは 2しょうせつ（2/4 は 4しょうせつ。4/4 ${v.c44}・3/4 ${v.c34}・6/8 ${v.c68}・2/4 ${v.c24}）`);
     ok(errors().length === 0, `エラーなし ${errors().join(' / ')}`);
     await page.close();
   }
@@ -2148,6 +2148,45 @@ async function answerAll(page) {
       else await pressKey(page, s.midi);
       await page.waitForTimeout(40);
     }
+  }
+
+  // 29-2. がくふは ぜんぶ 見える（2しょうせつ × 2行）。たての せんが 拍ごとに すすむ。はじめの カウントは たいこに 出す
+  {
+    const { page, errors } = await openPage(browser, 'index.html#/rhythm', rhythmAll);
+    await page.click('.level-tab[data-group="quarter"]'); await page.waitForTimeout(100);
+    await page.click('#level5'); await page.waitForTimeout(300);
+    const r = await page.evaluate(() => {
+      const run = rhythm.run, tl = run.tl, L = MODES.rhythm.levels;
+      const svg = document.querySelector('#rhythmLane .rh-score');
+      const head = () => { const h = document.querySelector('#rhythmLane .rh-playhead'); return { t: h.getAttribute('transform'), wait: h.classList.contains('wait'), hide: h.classList.contains('hide') }; };
+      const at = tick => { const p = run.layout.pos(tick); return `translate(${p.x} ${p.row * RHYTHM_ROW_H})`; };
+      const ready = head();
+      const bar = tl.meter.bar, c = tl.countTicks;
+      rhythmPlaceHead(c + 5); const inBeat1 = head();
+      rhythmPlaceHead(c + 12 + 11); const inBeat2 = head();
+      rhythmPlaceHead(c + 2 * bar + 1); const row2 = head();
+      rhythmPlaceHead(tl.endTick); const end = head();
+      const rows = def => rhythmLayout(def, rhythmTimeline(def, rhythmMakeBars(def)), 9);
+      const l9 = rows(L[8]), l3 = rows(L[2]);
+      return {
+        rows: svg.querySelectorAll('.rh-row').length, moved: !!svg.style.transform, notesTop: [...svg.querySelectorAll('.rh-row')].map(g => g.querySelectorAll('.rh-note').length > 0).join(','),
+        ready, inBeat1: inBeat1.t === at(c) && !inBeat1.wait, inBeat2: inBeat2.t === at(c + 12), row2: row2.t === at(c + 2 * bar) && /\s192\)$/.test(row2.t), end: end.hide,
+        r9: `${l9.perRow}x${l9.rows}`, r3: `${l3.perRow}x${l3.rows}`,
+      };
+    });
+    ok(r.rows === 2 && !r.moved && r.notesTop === 'true,true', `4しょうせつが 2しょうせつ × 2行で ぜんぶ 見える（がくふは うごかない。${JSON.stringify(r)}）`);
+    ok(r.ready.wait && !r.ready.hide, 'えらぶ ときは たての せんが 1拍めで うすく まつ');
+    ok(r.inBeat1 && r.inBeat2, 'たての せんは 拍ごとに 1つずつ すすむ（拍の あいだは とまる）');
+    ok(r.row2 && r.end, 'しょうせつ 3 からは 2行めへ。おわったら けす');
+    ok(r.r9 === '3x2' && r.r3 === '2x3', `2/4 の 6しょうせつは 3＋3、5しょうせつは 2・2・1（${r.r9} / ${r.r3}）`);
+    // はじめの カウント（2しょうせつ）は たいこに 1・2・3・4
+    await page.click('#rhythmStart');
+    await page.waitForFunction(() => document.getElementById('rhythmPad').classList.contains('counting'), null, { timeout: 5000 });
+    const pad = await page.evaluate(() => ({ text: document.querySelector('#rhythmPad span').textContent, wait: document.querySelector('#rhythmLane .rh-playhead').classList.contains('wait'), running: document.getElementById('rhythmScreen').classList.contains('running') }));
+    ok(/^[1-4]$/.test(pad.text) && pad.wait && pad.running, `カウントの あいだは たいこに 数・せんは まつ（${JSON.stringify(pad)}）`);
+    await page.click('#rhythmScreen .returnButton'); await page.waitForTimeout(200);
+    ok(errors().length === 0, `エラーなし ${errors().join(' / ')}`);
+    await page.close();
   }
 
   // 30. ヘおんよみ（トロンボーン・ユーフォ／チューバ）は お休み中：へやの ボタンは かくれていて、URL で ひらける。
