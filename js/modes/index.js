@@ -47,7 +47,7 @@ const ProblemPatterns = {
     },
 };
 
-// ドロップの色：L 水色 / M みどり / B 青 / A あか / R むらさき / K きみどり / P ピンク
+// ドロップの色：L 水色 / M みどり / B 青 / A あか / R むらさき / K きみどり / P ピンク / N はいいろ（リズムで ずれが あったとき）
 //               Y 黄色 / C うすむらさき / O オレンジ / S 銀 / G 金
 // 保存データには、以前からの画像名（/img/Lmaru.png）で記録する
 function dropImage(letter) {

@@ -1,0 +1,112 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300" width="100%" height="100%">
+  <defs>
+    <!-- 1. 球体全体のドロップシャドウ（ガラスを通した深いグレーの影） -->
+    <filter id="sphere-shadow-gray" x="-15%" y="-15%" width="135%" height="135%">
+      <feDropShadow dx="4" dy="8" stdDeviation="6" flood-color="#1f1f25" flood-opacity="0.35" />
+    </filter>
+
+    <!-- 2. 猫のモチーフをガラス内部に閉じ込める柔らかい発光フィルタ -->
+    <filter id="cat-glass-gray" x="-10%" y="-10%" width="120%" height="120%">
+      <feDropShadow dx="0" dy="2" stdDeviation="1.5" flood-color="#dddde3" flood-opacity="0.75" />
+    </filter>
+
+    <!-- 3. ベースのガラス球体グラデーション（はいいろ。M.svg の 色を はいいろに した もの） -->
+    <radialGradient id="gray-marble-base" cx="45%" cy="45%" r="55%" fx="30%" fy="30%">
+      <stop offset="0%" stop-color="#e4e4ea" stop-opacity="0.9" />
+      <stop offset="35%" stop-color="#bebec4" stop-opacity="0.9" />
+      <stop offset="70%" stop-color="#838389" stop-opacity="0.93" />
+      <stop offset="90%" stop-color="#59595f" stop-opacity="0.96" />
+      <stop offset="100%" stop-color="#36363c" stop-opacity="0.98" />
+    </radialGradient>
+
+    <!-- 4. ビー玉特有の内部透過光（左上から入った光が右下に抜けて溜まる表現） -->
+    <radialGradient id="caustic-glow-gray" cx="68%" cy="75%" r="48%">
+      <stop offset="0%" stop-color="#e6e6ec" stop-opacity="0.95" />
+      <stop offset="30%" stop-color="#c1c1c7" stop-opacity="0.8" />
+      <stop offset="65%" stop-color="#85858b" stop-opacity="0.35" />
+      <stop offset="100%" stop-color="#59595f" stop-opacity="0" />
+    </radialGradient>
+
+    <!-- 5. ガラスの厚みを感じさせる外周の屈折シャドウ -->
+    <radialGradient id="glass-rim-gray" cx="50%" cy="50%" r="50%">
+      <stop offset="80%" stop-color="#434349" stop-opacity="0" />
+      <stop offset="94%" stop-color="#2b2b31" stop-opacity="0.45" />
+      <stop offset="100%" stop-color="#eaeaf0" stop-opacity="0.42" />
+    </radialGradient>
+
+    <!-- 6. 表面のツルッとしたガラス光沢（上部） -->
+    <linearGradient id="gloss-top-gray" x1="35%" y1="0%" x2="55%" y2="75%">
+      <stop offset="0%" stop-color="#eaeaf0" stop-opacity="0.88" />
+      <stop offset="40%" stop-color="#e3e3e9" stop-opacity="0.32" />
+      <stop offset="75%" stop-color="#eaeaf0" stop-opacity="0" />
+    </linearGradient>
+
+    <!-- 7. 猫のライン用グラデーション（サンプルの濃いグレーをガラス越しに透けさせる） -->
+    <linearGradient id="cat-line-gray" x1="20%" y1="15%" x2="80%" y2="85%">
+      <stop offset="0%" stop-color="#58585e" stop-opacity="0.88" />
+      <stop offset="50%" stop-color="#414147" stop-opacity="0.9" />
+      <stop offset="100%" stop-color="#28282e" stop-opacity="0.92" />
+    </linearGradient>
+
+    <!-- 8. 猫の内側のガラス屈折グラデーション -->
+    <radialGradient id="cat-inner-gray" cx="40%" cy="35%" r="65%">
+      <stop offset="0%" stop-color="#eaeaf0" stop-opacity="0.6" />
+      <stop offset="50%" stop-color="#ccccd2" stop-opacity="0.3" />
+      <stop offset="100%" stop-color="#76767c" stop-opacity="0.15" />
+    </radialGradient>
+  </defs>
+
+  <!-- メインのガラス球体グループ -->
+  <g filter="url(#sphere-shadow-gray)">
+    <!-- 1. ベースの半透明ガラス球体 -->
+    <circle cx="150" cy="150" r="136" fill="url(#gray-marble-base)" />
+
+    <!-- 2. 右下に抜ける透過光（コースティクス） -->
+    <circle cx="150" cy="150" r="136" fill="url(#caustic-glow-gray)" />
+  </g>
+
+  <!-- 猫のモチーフ（ビー玉の内部に封入されているように見せる層） -->
+  <g filter="url(#cat-glass-gray)" stroke="url(#cat-line-gray)" stroke-linecap="round" stroke-linejoin="round">
+    
+    <!-- 猫の輪郭 -->
+    <path d="M 122 86
+             C 112 52, 92 48, 78 72
+             C 70 86, 65 98, 68 106
+             C 62 122, 56 148, 56 168
+             C 56 206, 82 222, 150 222
+             C 218 222, 244 206, 244 168
+             C 244 148, 238 122, 232 106
+             C 235 98, 230 86, 222 72
+             C 208 48, 188 52, 178 86
+             Q 150 88, 122 86 Z" fill="url(#cat-inner-gray)" stroke-width="7.5" />
+
+    <!-- 左目 -->
+    <circle cx="108" cy="136" r="16" fill="url(#cat-inner-gray)" stroke-width="6.5" />
+    
+    <!-- 右目 -->
+    <circle cx="190" cy="136" r="16" fill="url(#cat-inner-gray)" stroke-width="6.5" />
+
+    <!-- 左ひげ -->
+    <path d="M 56 154 C 42 150, 26 158, 32 164 C 36 168, 46 160, 56 162" fill="none" stroke-width="5.5" />
+    <path d="M 57 174 C 42 180, 24 198, 30 204 C 36 210, 46 190, 59 182" fill="none" stroke-width="5.5" />
+
+    <!-- 右ひげ -->
+    <path d="M 244 154 C 258 150, 274 158, 268 164 C 264 168, 254 160, 244 162" fill="none" stroke-width="5.5" />
+    <path d="M 243 174 C 258 180, 276 198, 270 204 C 264 210, 254 190, 241 182" fill="none" stroke-width="5.5" />
+  </g>
+
+  <!-- ガラスの厚みと表面のハイライト（猫の手前に重ねて奥行きを作る） -->
+  <!-- 1. 外周のガラス屈折リング -->
+  <circle cx="150" cy="150" r="136" fill="url(#glass-rim-gray)" style="pointer-events: none;" />
+
+  <!-- 2. 上部の大きなツヤ（ドーム状のガラス反射） -->
+  <ellipse cx="138" cy="76" rx="92" ry="50" transform="rotate(-10 138 76)" fill="url(#gloss-top-gray)" style="pointer-events: none;" />
+
+  <!-- 3. 左上のクリアな窓ハイライト（ビー玉の表面に映り込む光） -->
+  <ellipse cx="80" cy="70" rx="26" ry="13" transform="rotate(-38 80 70)" fill="#eaeaf0" opacity="0.92" />
+  <circle cx="60" cy="94" r="5.5" fill="#eaeaf0" opacity="0.85" />
+
+  <!-- 4. 右下の内部反射ハイライト（ガラスの底に集まった光） -->
+  <path d="M 248 190 A 114 114 0 0 1 160 264" fill="none" stroke="#dddde3" stroke-width="5" stroke-linecap="round" opacity="0.78" />
+  <path d="M 256 198 A 122 122 0 0 1 172 271" fill="none" stroke="#eaeaf0" stroke-width="2" stroke-linecap="round" opacity="0.58" />
+</svg>
