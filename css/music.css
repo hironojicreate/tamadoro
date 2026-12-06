@@ -1063,6 +1063,12 @@ html[data-mode="rhythm"] #mistakeModal {
     overflow-y: auto;
 }
 
+/* リズムの けっかは がくふの 下に 出す（色の のこった がくふで、どこが ずれたか 見られるように。うしろも うすく） */
+html[data-mode="rhythm"] #completionModal {
+    padding-top: calc(12vh + var(--rh-stage-h) + 6px);
+    background-color: rgba(0, 0, 0, 0.12) !important;
+}
+
 html[data-mode="keys"] .reward-coin,
 html[data-mode="black"] .reward-coin,
 html[data-mode="notes"] .reward-coin,
@@ -1536,13 +1542,26 @@ html[data-mode="rhythm"] .reward-coin {
     touch-action: manipulation;
 }
 
-/* 流れる がくふの 帯 */
+/* がくふ（4しょうせつ ぜんぶ。2しょうせつ × 2行。はばに 合わせて ちぢむ）
+   高さは がくふ しだい。下の ことば・ボタンは --rh-stage-h（js の rhythmMeasureStage）で その 下に ならべる */
+html {
+    --rh-stage-h: 400px;
+}
+
+#rhythmScreen {
+    --rh-pad-top: calc(12vh + var(--rh-stage-h) + 180px); /* たいこは ボタンの 下 */
+}
+
+/* ならしている あいだ（ボタンが きえる）は、たいこを ボタンの ところまで 上げる */
+#rhythmScreen.running {
+    --rh-pad-top: calc(12vh + var(--rh-stage-h) + 84px);
+}
+
 #rhythmScreen .rhythm-stage {
     position: absolute;
     top: 12vh;
     left: 0;
     right: 0;
-    height: 216px;
     background: linear-gradient(180deg, #fff8e7 0%, #fff1d6 100%);
     border-top: 4px solid #ffcf8a;
     border-bottom: 4px solid #ffcf8a;
@@ -1550,29 +1569,56 @@ html[data-mode="rhythm"] .reward-coin {
 }
 
 .rhythm-lane {
-    position: absolute;
-    inset: 15px 0 15px 0;
-    overflow: hidden;
+    padding: 2px 16px 4px;
+}
+
+/* カウントダウンの ○（がくふの 上。しょうせつの 頭は 大きめ。左から じゅんに 光る） */
+#rhythmScreen .rhythm-count-dots {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 26px;
+    padding-top: 10px;
+    height: 34px;
+}
+
+.rh-cd-bar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.rh-cd {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: #fff;
+    border: 3px solid #f0c48a;
+    transition: background 0.08s, border-color 0.08s, box-shadow 0.08s;
+}
+
+.rh-cd.head {
+    width: 22px;
+    height: 22px;
+}
+
+.rh-cd.on {
+    background: #e74c3c;
+    border-color: #c0392b;
+    box-shadow: 0 0 10px rgba(231, 76, 60, 0.75);
 }
 
 .rh-score {
-    position: absolute;
-    left: 0;
-    top: 0;
-    will-change: transform;
+    display: block;
+    width: 100%;
+    height: auto;
+    margin: 0 auto;
 }
 
 .rh-line { stroke: #7b241c; stroke-width: 3; }
 .rh-tick { fill: #e0b07a; }
 .rh-barline { stroke: #b9770e; stroke-width: 3; }
 .rh-barline.end { stroke-width: 6; }
-.rh-barline.count { stroke: #e0b07a; }
-.rh-count {
-    font-family: 'M PLUS Rounded 1c', sans-serif;
-    font-weight: 900;
-    font-size: 40px;
-    fill: #e0b07a;
-}
 .rh-note.hollow .rh-head { stroke-width: 3.5; }
 .rh-stem { stroke-width: 3; }
 .rh-beam { fill: #2d3436; }
@@ -1613,7 +1659,7 @@ html[data-mode="rhythm"] .reward-coin {
 .rh-fill.full { fill: #e1a500; }
 
 /* よみがな：はじめの 2しょうせつ だけ・なし */
-.rhythm-lane.syl-first2 .rh-kana.rh-later,
+.rhythm-lane.syl-first .rh-kana.rh-later,
 .rhythm-lane.syl-none .rh-kana { display: none; }
 
 /* うしろで 鳴る リズム（つられない） */
@@ -1627,6 +1673,20 @@ html[data-mode="rhythm"] .reward-coin {
 .rh-note.miss { color: #b2bec3; }
 .rh-note.short,
 .rh-note.late { color: #e67e22; }
+
+/* けっかの 画面：リズムは「おめでとう！」を 出さない（もういちど の ときも ある ので） */
+html[data-mode="rhythm"] #completionModal .drill-only { display: none; }
+
+/* けっかの せいかくさ（%） */
+html[data-mode="rhythm"] #clearTime .rhythm-accuracy-label { font-weight: 900; color: #7b241c; }
+html[data-mode="rhythm"] #clearTime .rhythm-accuracy {
+    font-family: 'M PLUS Rounded 1c', sans-serif;
+    font-weight: 900;
+    font-size: 2.6em;
+    line-height: 1.1;
+    color: #e67e22;
+}
+html[data-mode="rhythm"] #clearTime .rhythm-accuracy small { font-size: 0.5em; }
 .rh-head { fill: currentColor; }
 .rh-stem { stroke: currentColor; }
 .rh-dot { fill: currentColor; }
@@ -1634,52 +1694,35 @@ html[data-mode="rhythm"] .reward-coin {
 .rh-note.hollow .rh-head { fill: #fff; stroke: currentColor; }
 .rh-restmark.miss .rh-rest { stroke: #e74c3c; }
 .rh-restmark.miss .rh-rest-fill { fill: #e74c3c; }
+/* 休符を 休めなかった（まえの 音を 休符まで のばした ＝ おしい！）：休符も オレンジ */
+.rh-restmark.late .rh-rest { stroke: #e67e22; }
+.rh-restmark.late .rh-rest-fill { fill: #e67e22; }
 
-/* たたく せん（ここに 来たら たたく） */
-#rhythmScreen .rhythm-hitline {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: calc(25% - 4px);
-    width: 8px;
-    background: rgba(232, 67, 147, 0.75);
-    border-radius: 4px;
-    box-shadow: 0 0 12px rgba(232, 67, 147, 0.6);
-    pointer-events: none;
-}
+/* たての せん（いまの 拍。拍ごとに 1つずつ すすむ。音符の うしろ）
+   はじめの カウントの あいだは 1拍めで うすく まつ（wait）。おわったら けす（hide） */
+.rh-playhead-bar { fill: rgba(232, 67, 147, 0.55); }
+.rh-playhead.wait .rh-playhead-bar { fill: rgba(232, 67, 147, 0.25); }
+.rh-playhead.hide { display: none; }
 
-/* はじめの 1・2・3・4 */
-#rhythmScreen .rhythm-count {
-    position: absolute;
-    top: 50%;
-    left: 60%;
-    transform: translate(-50%, -50%);
-    font-family: 'M PLUS Rounded 1c', sans-serif;
-    font-weight: 900;
-    font-size: 110px;
-    color: rgba(231, 76, 60, 0.85);
-    pointer-events: none;
-}
-
-/* はんていの 色：たたく せんが 光る */
-#rhythmScreen .rhythm-hitline.flash { animation: rhythm-flash 0.35s ease-out; }
-#rhythmScreen .rhythm-hitline[data-kind="perfect"] { --flash: #ffd32a; }
-#rhythmScreen .rhythm-hitline[data-kind="good"] { --flash: #2ecc71; }
-#rhythmScreen .rhythm-hitline[data-kind="short"],
-#rhythmScreen .rhythm-hitline[data-kind="late"] { --flash: #e67e22; }
-#rhythmScreen .rhythm-hitline[data-kind="miss"] { --flash: #95a5a6; }
-#rhythmScreen .rhythm-hitline[data-kind="tap"] { --flash: #74b9ff; }
+/* はんていの 色：たての せんが 光る */
+.rh-playhead.flash .rh-playhead-bar { animation: rhythm-flash 0.35s ease-out; }
+.rh-playhead[data-kind="perfect"] { --flash: #ffd32a; }
+.rh-playhead[data-kind="good"] { --flash: #2ecc71; }
+.rh-playhead[data-kind="short"],
+.rh-playhead[data-kind="late"] { --flash: #e67e22; }
+.rh-playhead[data-kind="miss"] { --flash: #95a5a6; }
+.rh-playhead[data-kind="tap"] { --flash: #74b9ff; }
 
 @keyframes rhythm-flash {
-    0% { background: var(--flash); box-shadow: 0 0 26px 10px var(--flash); }
-    100% { background: rgba(232, 67, 147, 0.75); box-shadow: 0 0 12px rgba(232, 67, 147, 0.6); }
+    0% { fill: var(--flash); }
+    100% { fill: rgba(232, 67, 147, 0.55); }
 }
 
-/* ぴったり：さりげなく キラッと ★（たたく せんの 左上。音符に かさならない ところ） */
+/* ぴったり：さりげなく キラッと ★（たての せんの 上。js の rhythmFlash で 場所を きめる） */
 .rhythm-popup {
     position: absolute;
     top: 4px;
-    left: calc(25% - 26px);
+    left: 0;
     transform: translate(-50%, 0);
     font-size: 22px;
     line-height: 1;
@@ -1736,14 +1779,14 @@ html[data-mode="rhythm"] .reward-coin {
 
 #rhythmScreen .rhythm-message {
     position: absolute;
-    top: calc(12vh + 226px);
+    top: calc(12vh + var(--rh-stage-h) + 10px);
     left: 0;
     right: 0;
 }
 
 #rhythmScreen .rhythm-hint {
     position: absolute;
-    top: calc(12vh + 262px);
+    top: calc(12vh + var(--rh-stage-h) + 46px);
     left: 0;
     right: 0;
 }
@@ -1752,7 +1795,7 @@ html[data-mode="rhythm"] .reward-coin {
 /* はやさを えらぶ（スタンプ つき） */
 #rhythmScreen .rhythm-tempos {
     position: absolute;
-    top: calc(12vh + 292px);
+    top: calc(12vh + var(--rh-stage-h) + 76px);
     left: 0;
     right: 0;
     display: flex;
@@ -1827,7 +1870,7 @@ html[data-mode="rhythm"] .reward-coin {
 
 #rhythmScreen .rhythm-start-buttons {
     position: absolute;
-    top: calc(12vh + 336px);
+    top: calc(12vh + var(--rh-stage-h) + 120px);
     left: 0;
     right: 0;
     display: flex;
@@ -1864,9 +1907,9 @@ html[data-mode="rhythm"] .reward-coin {
 #rhythmScreen .rhythm-pad {
     position: absolute;
     left: 50%;
-    bottom: 64px;
+    top: var(--rh-pad-top);
     transform: translateX(-50%);
-    width: min(44vw, 30vh, 240px);
+    width: max(64px, min(44vw, 240px, calc(100vh - var(--rh-pad-top) - 40px)));
     aspect-ratio: 1;
     border-radius: 50%;
     background: radial-gradient(circle at 40% 35%, #fff8e7 0%, #ffe0a3 55%, #ff9f43 100%);
@@ -1880,6 +1923,12 @@ html[data-mode="rhythm"] .reward-coin {
     font-size: clamp(20px, 4vh, 34px);
     color: #7b241c;
     pointer-events: none;
+}
+
+/* はじめの カウント（1・2・3・4）を たいこに 大きく */
+#rhythmScreen .rhythm-pad.counting span {
+    font-size: 1.9em;
+    color: #e74c3c;
 }
 
 #rhythmScreen .rhythm-pad.hit {
