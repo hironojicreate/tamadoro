@@ -1,6 +1,6 @@
 // リズム（おんがくのへや）
-//   流れてくる がくふに 合わせて おす（問題の進め方は js/engines/rhythm.js、設計は docs/rhythm-design.md）
-//   ① はく（★。おした しゅんかんだけ。♩=60・80・120 の スタンプ）→ ② 4ぶおんぷ → ③ 8ぶおんぷ（ふつう・はやい）→ ④ ひょうし → ⑤ はってん
+//   4しょうせつ ぜんぶ 見える がくふを、拍ごとに すすむ たての せんに 合わせて おす（問題の進め方は js/engines/rhythm.js、設計は docs/rhythm-design.md）
+//   ① はく（★。おした しゅんかんだけ。♩=60・80・120 の スタンプ）→ ② 4ぶおんぷ → ③ 8ぶおんぷ（シンコペーションも。ふつう・はやい）→ ④ ひょうし → ⑤ はってん
 //   音符は のばして おす（長さの はんぶん まで おさないと「もう少し！」、休符まで おしつづけると「おしい！」）
 //   入りが ぜんぶ ぴったり → 金（3こ いじょう もう少し！なら そのレベルの 色）で つぎの もんだい
 //   ずれが ある → はいいろで おなじ もんだいを もういちど。おしい！・ミス 4こ いじょう → ドロップ なしで もういちど
@@ -15,7 +15,31 @@
         music: true,
         backTo: '#/music',
         inRecords: false,
-        dataVersion: 3,                   // レベルの ならびを かえたら 1つ 上げる（まえの ドロップ・きろく・スタンプを 消す。js/app.js）
+        dataVersion: 4,                   // レベルの ならびを かえたら 1つ 上げる（まえの ドロップ・きろく・スタンプを 消す。js/app.js）
+        // 版 3 → 4：シンコペーションを ⑤ はってん（Lv13）から ③ 8ぶおんぷ（Lv9）へ。ドロップ・タイム・きろくを うつす（消さない）
+        upgradeData(from) {
+            if (from !== 3) return false;
+            const moves = { 13: 9, 9: 10, 10: 11, 11: 12, 12: 13 };
+            const coins = {};
+            const best = {};
+            Object.entries(moves).forEach(([old, to]) => {
+                coins[to] = localStorage.getItem(`rhythm_coins_${old}`);
+                best[to] = localStorage.getItem(`rhythm_level_${old}_best_time`);
+            });
+            Object.keys(moves).forEach(old => {
+                localStorage.removeItem(`rhythm_coins_${old}`);
+                localStorage.removeItem(`rhythm_level_${old}_best_time`);
+            });
+            Object.entries(coins).forEach(([to, v]) => { if (v !== null) localStorage.setItem(`rhythm_coins_${to}`, v); });
+            Object.entries(best).forEach(([to, v]) => { if (v !== null) localStorage.setItem(`rhythm_level_${to}_best_time`, v); });
+            const log = History.getLog().map(entry =>
+                (entry.mode === 'rhythm' && moves[entry.level] ? { ...entry, level: moves[entry.level] } : entry));
+            TamaStore.writeJSON(History.LOG_KEY, log);
+            // スタンプ（はやさを えらべる レベル。うごく レベルには ない）は そのまま あたらしい 版へ
+            const stamps = TamaStore.readJSON('tamadoro.rhythm.stamps', null);
+            if (stamps && stamps.v === 3) TamaStore.writeJSON('tamadoro.rhythm.stamps', { ...stamps, v: 4 });
+            return true;
+        },
         storagePrefix: 'rhythm',          // ドロップの保存キー rhythm_coins_3 など
         bestTimePrefix: 'rhythm',
         menuCoinSize: '25px',
@@ -60,6 +84,7 @@
         //   stampUnlock：ぜんぶの はやさの スタンプで つぎが ひらき、そのあとは はやさが ランダム。tempoNames：はやさの なまえ（ふつう・はやい）
         // silent：ピッと ★が きえる しょうせつ（0から）、backing：うしろで 鳴る リズムの セル（つられない）
         // endRest：さいごの 拍は 休符、cards：2はくの カード（2びょうし）
+        // flood：その セルだらけの もんだい（はじめて の うちは いつも、ドロップを とった あとも ときどき。floodNote：その ときの ことば）
         // accent：1拍めの ピに ドンを かさねる（ひょうしが うかびあがる）、subdivide：8ぶの うらに 小さく テ（16ぶ・6/8）
         levels: [
             { group: 'prep', label: 'ちょうせい', comment: 'さいしょに やってね', drop: 'L',
@@ -92,6 +117,10 @@
             { group: 'eighth', label: 'ウタ・タウ', comment: '8ぶきゅうふ', drop: 'A',
               cells: ['q', 'e', 'r', 're', 'er'], required: ['re', 'er'], bars: 4, bpm: 72, tempos: [72, 100], tempoNames: ['ふつう', 'はやい'], endRest: true, ...judge,
               hint: 'ウタは うしろの はんぶんだけ、タウは まえの はんぶんだけ' },
+            { group: 'eighth', label: 'シンコペーション', comment: 'タ ターン タ', drop: 'A',
+              cells: ['q', 'e', 'r', 'syn'], required: ['syn'], flood: 'syn', bars: 4, bpm: 72, tempos: [72, 100], tempoNames: ['ふつう', 'はやい'], endRest: true, ...judge,
+              floodNote: 'シンコペーション だらけ！ タ ターン タ の うごきを おぼえよう',
+              hint: 'ターンは はくの あいだから はじまるよ' },
 
             { group: 'meter', label: '2びょうし', comment: 'つよい・よわい', drop: 'K',
               meter: '2/4', accent: true, cards: true, cells: ['q', 'e', 'r', 're', 'er'], required: ['e', 'r'], bars: 6, bpm: 88, endRest: true, ...judge,
@@ -106,9 +135,6 @@
             { group: 'more', label: 'ふてん', comment: 'ターン タ', drop: 'P',
               cells: ['q', 'e', 'r', 'dq'], required: ['dq'], bars: 4, bpm: 80, endRest: true, ...judge,
               hint: '・（ふてん）は もとの 長さの はんぶんを たす' },
-            { group: 'more', label: 'シンコペーション', comment: 'タ ターン タ', drop: 'Y',
-              cells: ['q', 'e', 'r', 'syn'], required: ['syn'], bars: 4, bpm: 80, endRest: true, ...judge,
-              hint: 'ターンは はくの あいだから はじまるよ' },
             { group: 'more', label: '16ぶおんぷ', comment: 'タカタカ', drop: 'Y',
               subdivide: true, cells: ['q', 'e', 's4', 'es', 'se'], required: ['s4'], bars: 4, bpm: 66, endRest: true, ...judge,
               hint: 'タカタカは 1はくに 4かい' },

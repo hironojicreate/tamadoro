@@ -1560,7 +1560,43 @@ html[data-mode="rhythm"] .reward-coin {
 }
 
 .rhythm-lane {
-    padding: 12px 16px 4px;
+    padding: 2px 16px 4px;
+}
+
+/* カウントダウンの ○（がくふの 上。しょうせつの 頭は 大きめ。左から じゅんに 光る） */
+#rhythmScreen .rhythm-count-dots {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 26px;
+    padding-top: 10px;
+    height: 34px;
+}
+
+.rh-cd-bar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.rh-cd {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: #fff;
+    border: 3px solid #f0c48a;
+    transition: background 0.08s, border-color 0.08s, box-shadow 0.08s;
+}
+
+.rh-cd.head {
+    width: 22px;
+    height: 22px;
+}
+
+.rh-cd.on {
+    background: #e74c3c;
+    border-color: #c0392b;
+    box-shadow: 0 0 10px rgba(231, 76, 60, 0.75);
 }
 
 .rh-score {

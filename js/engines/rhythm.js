@@ -371,6 +371,25 @@ function rhythmMakePhrase(def, offbeat) {
     return [b1, b2, b3, b4];
 }
 
+// その セルだらけの もんだい（flood。シンコペーションの うごきを 体に 入れる）
+//   さいごの しょうせつ いがいは その セルで うめる。さいごの しょうせつは その セル ＋ おわり（タン・ウン など）
+const RHYTHM_FLOOD = 0.25; // ドロップを とった あとに セルだらけが 出る わりあい（はじめての うちは いつも）
+
+function rhythmFloodBars(def) {
+    const meter = rhythmMeter(def);
+    const cell = RHYTHM_CELLS[def.flood];
+    const fill = ticks => Array(Math.floor(ticks / cell.ticks)).fill(def.flood);
+    const tail = def.endRest ? ['q', 'r'] : def.endCell ? [def.endCell] : [];
+    const last = [...fill(meter.bar - rhythmTicks(tail)), ...tail];
+    if (rhythmTicks(last) !== meter.bar) return null;
+    return [...Array.from({ length: def.bars - 1 }, () => fill(meter.bar)), last];
+}
+
+// その レベルで セルだらけの もんだいに するか（はじめての うちは いつも、ドロップを とった あとは ときどき）
+function rhythmUseFlood(def, hasCoins) {
+    return !!def.flood && (!hasCoins || Math.random() < RHYTHM_FLOOD);
+}
+
 // レベル → しょうせつの ならび（required の セルは どこかに かならず 入れる）
 //   offbeat：裏から はじまる・裏で おわる もんだいも 出す（4しょうせつの かたちの とき）
 function rhythmMakeBars(def, cells = null, offbeat = false) {
@@ -726,7 +745,9 @@ function rhythmStartLevel(level) {
     clearCoinsOnDOM(); // はやさを かえて やりなおす ときも、右上の ドロップを 2じゅうに しない
     restoreCoins(level);
 
-    const bars = same ? same.bars : rhythmMakeBars(def, null, TamaStore.getCoins(level).length > 0);
+    const hasCoins = TamaStore.getCoins(level).length > 0;
+    const flood = same ? !!same.flood : rhythmUseFlood(def, hasCoins);
+    const bars = same ? same.bars : (flood && rhythmFloodBars(def)) || rhythmMakeBars(def, null, hasCoins);
     const backingBars = same ? same.backingBars : def.backing ? rhythmMakeBars({ ...def, bars: def.bars }, def.backing) : null;
     const tl = rhythmTimeline(def, bars, backingBars);
     const ppt = rhythmPpt(def);
@@ -748,10 +769,12 @@ function rhythmStartLevel(level) {
         barFlags: new Set(), // ミス・もう少し！・おしい！ が あった しょうせつ
         counts: { short: 0, late: 0, presses: 0 }, // presses：カウントの あとに おした かず
         bpm,
+        flood,            // セルだらけの もんだい（シンコペーション だらけ など）
     };
     problemState.patterns = bars;
 
     document.getElementById('rhythmLane').innerHTML = rhythmScoreSVG(def, tl, ppt);
+    rhythmMakeCountDots(tl);
     document.getElementById('rhythmSylToggle').style.display = def.beat ? 'none' : '';
     document.getElementById('rhythmPopup').className = 'rhythm-popup'; // まえの キラッを 消す（画面を 出しなおすと アニメが また はじまる）
     rhythmApplySyllables();
@@ -827,6 +850,7 @@ function rhythmShowReady(note = '') {
     run.phase = 'ready';
     rhythmPlaceHead(-1);
     rhythmPadLabel();
+    rhythmLightCountDots(0);
     document.getElementById('rhythmScreen').classList.remove('running');
     document.getElementById('rhythmStartButtons').style.display = '';
     document.getElementById('rhythmTempos').style.display = '';
@@ -835,7 +859,8 @@ function rhythmShowReady(note = '') {
     const first = run.def.calibrate
         ? 'ピッ に 合わせて、どこでも いいから ★を おしてね'
         : run.def.beat ? 'おてほんを きいてから、スタート！ ★は ポンと おすだけ' : 'おてほんを きいてから、スタート！ 音符は のばして おしてね';
-    document.getElementById('rhythmMessage').textContent = (note || first) + muted;
+    const flood = run.flood && run.def.floodNote; // セルだらけの もんだいは その ことば
+    document.getElementById('rhythmMessage').textContent = (note || flood || first) + muted;
     const tempo = run.def.tempo ? `♩=${run.def.tempo[0]}〜${Math.max(...run.def.tempo)}` : run.def.meter === '6/8' ? `♩.=${run.def.bpm}` : `♩=${run.def.bpm}`;
     document.getElementById('rhythmInfo').textContent = `${tempo}・${run.def.meter || '4/4'}・${run.bars.length}しょうせつ`;
 }
@@ -923,6 +948,33 @@ function rhythmPlaceHead(tick) {
     head.classList.toggle('hide', hide);
 }
 
+// カウントダウンの ○（がくふの 上。カウントの 拍の 数だけ。しょうせつの 頭は 大きめ）
+//   カウントの あいだ、左から じゅんに 光っていき（光った ○は 光った まま）、さいごの ○の つぎが 曲の 入り
+function rhythmMakeCountDots(tl) {
+    const box = document.getElementById('rhythmCountDots');
+    const pulses = tl.meter.bar / tl.meter.pulse;
+    box.innerHTML = Array.from({ length: tl.countBars }, () => '<span class="rh-cd-bar">'
+        + Array.from({ length: pulses }, (_, p) => `<span class="rh-cd${p === 0 ? ' head' : ''}"></span>`).join('')
+        + '</span>').join('');
+}
+
+// いくつめの ○まで 光らせるか（n こ。0 で ぜんぶ けす）
+function rhythmLightCountDots(n) {
+    document.querySelectorAll('#rhythmCountDots .rh-cd').forEach((dot, i) => {
+        const on = i < n;
+        if (dot.classList.contains('on') !== on) dot.classList.toggle('on', on);
+    });
+}
+
+// はじめの カウント：たいこに 大きく 数、がくふの 上の ○を 左から じゅんに 光らせる（曲に 入ったら けす）
+function rhythmShowCount(tick) {
+    const tl = rhythm.run.tl;
+    const counting = tick >= 0 && tick < tl.countTicks;
+    const count = Math.floor((tick % tl.meter.bar) / tl.meter.pulse);
+    rhythmPadLabel(counting ? count + 1 : null);
+    rhythmLightCountDots(counting ? Math.floor(tick / tl.meter.pulse) + 1 : 0);
+}
+
 // たいこの 文字：はじめの カウントの あいだは 1・2・3・4（大きく）。ほかは おす（★の レベルは ★）
 function rhythmPadLabel(count = null) {
     const run = rhythm.run;
@@ -947,9 +999,7 @@ function rhythmFrame() {
     const now = rhythmNow();
     const tick = tl.tickAt(now);
     rhythmPlaceHead(tick);
-    // はじめの カウントを たいこに 大きく
-    const count = Math.floor((tick % tl.meter.bar) / tl.meter.pulse);
-    rhythmPadLabel(tick >= 0 && tick < tl.countTicks ? count + 1 : null);
+    rhythmShowCount(tick);
 
     if (run.phase === 'play') rhythmCheck(rhythmNow(true));
 
@@ -1213,6 +1263,7 @@ function rhythmFinish() {
     if (run.bus) run.bus.disconnect();
     rhythmStopTone();
     rhythmPadLabel();
+    rhythmLightCountDots(0);
     rhythmPlaceHead(run.tl.endTick);
     const level = problemState.level;
     stopTimer();
@@ -1248,7 +1299,7 @@ function rhythmFinish() {
         run.outcome = outcome;
         const same = outcome === 'gray' || outcome === 'none';
         // おなじ もんだいを もういちど（はやさも おなじ）。つぎの もんだいは あたらしく つくる
-        rhythm.next = same ? { level, bars: run.bars, backingBars: run.backingBars, bpm: run.bpm } : null;
+        rhythm.next = same ? { level, bars: run.bars, backingBars: run.backingBars, bpm: run.bpm, flood: run.flood } : null;
         document.getElementById('modalTitle').textContent = same ? 'もういちど ちょうせん！' : currentMode.texts.clearTitle(level);
         document.getElementById('clearTime').textContent = run.def.beat
             ? `ぴったり ${perfect}こ・いいね ${good}こ・ミス ${misses}こ`
