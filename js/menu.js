@@ -39,6 +39,8 @@ function unlockLevels() {
             lockDiv.style.display = currentMode.isUnlocked(level) ? 'block' : 'none';
         }
     }
+    if (currentMode.refreshLevelExtras) currentMode.refreshLevelExtras(); // リズムの はやさの スタンプ など
+    refreshLevelTabs(); // まとまりの タブ（js/level-select.js）
 }
 
 

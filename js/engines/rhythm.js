@@ -1,32 +1,182 @@
-// リズムの進め方
-//   右から 流れてくる リズム（タン・タタ・ウン・ターアー）に 合わせて、たたく
-//   拍は 音の時計（AudioContext）で きめる。メトロノームも おてほんの たいこも、はじめに まとめて 予約して 鳴らす
-//   たたいた 時刻は「そのとき スピーカーから 出ていた 音」の 時刻に なおして くらべる（TamaSound.heardTime）
-//   さらに「ずれの ちょうせい」（Lv1）で はかった その端末の ずれを ひく（ブルートゥースの イヤホンなど）
+// リズムの進め方（設計は docs/rhythm-design.md）
+//   右から 流れてくる がくふに 合わせて おす。★（拍）は おした しゅんかんだけ、音符は 長さだけ おしつづける
+//   拍は 音の時計（AudioContext）で きめる。メトロノーム・おてほん・うしろの リズムは、はじめに まとめて 予約して 鳴らす
+//   おした・はなした 時刻は「そのとき スピーカーから 出ていた 音」の 時刻に なおして くらべる（TamaSound.heardTime）
+//   さらに「ちょうせい」で はかった その端末の ずれを ひく（ブルートゥースの イヤホンなど）
 //
-//   どこを たたいても いい（画面の どこでも・パソコンの スペースキーなど）。たたくと すぐ ポンと鳴る
-//   ぴったり（±0.08びょう）・いいね（±0.18びょう）・ミス（たたかなかった・おやすみ（ウン）で たたいた）
-//   ミスが maxMistakes こ より すくなければ クリア（0こなら 金のドロップ）。1しょうせつ ミスなしで ドロップが とぶ
+//   どこを おしても いい（画面の どこでも・パソコンの スペースキーなど）
+//   ぴったり（±0.10びょう）・いいね（±0.18びょう）・もう少し！（長さの はんぶん まで おさないで はなした）・おしい！（休符まで おしつづけた）
+//   ミス（おさなかった・休符で あたらしく おした）
+//   入りが ぜんぶ ぴったりなら 金の ドロップで つぎの もんだい。ずれが あれば はいいろの ドロップで おなじ もんだいを もういちど（rhythmFinish）
+//   はんていは 文字で 出さず、色で 見せる（ぴったりは 金色＋キラッと ★、いいね みどり、もう少し！・おしい！ オレンジ、ミス はいいろ・休符は 赤）
+//   1しょうせつの 入りが ぜんぶ ぴったりなら 金の ドロップが とぶ
+//   はやさの スタンプ：tempos の ある レベルは はやさを えらべる。クリアした はやさに スタンプ（はくは ♩=60・80・120 ぜんぶで つぎへ）
 
-const RHYTHM_OFFSET_KEY = 'tamadoro.rhythm.offset'; // ずれの ちょうせいの けっか（秒。プラスは おそめに たたく）
+const RHYTHM_OFFSET_KEY = 'tamadoro.rhythm.offset'; // ずれの ちょうせいの けっか（秒。プラスは おそめに おす）
 
-// リズムの ことば（1しょうせつ ＝ 4はく）
-//   hits：その中で たたく ところ（はく）
-const RHYTHM_TOKENS = {
-    q: { beats: 1, hits: [0], syllables: ['タン'] },          // 4ぶおんぷ
-    e: { beats: 1, hits: [0, 0.5], syllables: ['タ', 'タ'] }, // 8ぶおんぷ 2こ
-    r: { beats: 1, hits: [], syllables: ['ウン'] },           // 4ぶきゅうふ
-    h: { beats: 2, hits: [0], syllables: ['ター', 'アー'] },  // 2ぶおんぷ
+// 長さは ティック（4ぶおんぷ ＝ 12。8ぶ 6・16ぶ 3・3れんぷの 8ぶ 4・ふてん4ぶ 18・ふてん8ぶ 9）
+const RHYTHM_TPQ = 12;
+
+// ひょうし：bar（1しょうせつの ティック）、pulse（拍 ＝ ピッの 間かく。6/8 は ♩.）
+const RHYTHM_METERS = {
+    '4/4': { bar: 48, pulse: 12, top: 4, bottom: 4 },
+    '2/4': { bar: 24, pulse: 12, top: 2, bottom: 4 },
+    '3/4': { bar: 36, pulse: 12, top: 3, bottom: 4 },
+    '6/8': { bar: 36, pulse: 18, top: 6, bottom: 8 },
 };
 
-const RHYTHM_PX = 110;      // 1はくの はば（px）
-const RHYTHM_COUNT_IN = 4;  // はじめの「1・2・3・4」
+// セル：リズムの かたまり。ev は [ティック, 'n' 音符 / 'r' 休符 / 's' ★, ことば, 'tie'（つぎの 音と タイ）]
+//   ことばの「|」は 1拍ずつ ずらして 書く（ター|アー）。タイの うしろの 音・ふてんの ぶんの ことばは がくふに 出さない
+const RHYTHM_CELLS = {
+    p: { ev: [[12, 's', '']] },                                          // ★（拍）
+    q: { ev: [[12, 'n', 'タン']] },                                      // 4ぶおんぷ
+    r: { ev: [[12, 'r', 'ウン']] },                                      // 4ぶきゅうふ
+    e: { ev: [[6, 'n', 'タ'], [6, 'n', 'タ']] },                         // 8ぶおんぷ 2こ
+    re: { ev: [[6, 'r', 'ウ'], [6, 'n', 'タ']] },                        // ウタ
+    er: { ev: [[6, 'n', 'タ'], [6, 'r', 'ウ']] },                        // タウ
+    h: { ev: [[24, 'n', 'ター|アー']] },                                 // 2ぶおんぷ
+    hr: { ev: [[24, 'r', 'ウー|ン']] },                                  // 2ぶきゅうふ
+    dh: { ev: [[36, 'n', 'ター|アー']] },                                // ふてん2ぶおんぷ（ふてんの ぶんは ことばを 書かない）
+    dq: { ev: [[18, 'n', 'ター'], [6, 'n', 'タ']] },                     // ふてん4ぶ＋8ぶ
+    syn: { ev: [[6, 'n', 'タ'], [12, 'n', 'ターン'], [6, 'n', 'タ']] },  // シンコペーション
+    tqe: { ev: [[12, 'n', 'ター', 'tie'], [6, 'n', 'ア'], [6, 'n', 'タ']] },        // ♩‿♪ ♪
+    tqq: { ev: [[12, 'n', 'ター', 'tie'], [12, 'n', 'アー']] },                     // ♩‿♩
+    tee: { ev: [[6, 'n', 'タ'], [6, 'n', 'ター', 'tie'], [6, 'n', 'ア'], [6, 'n', 'タ']] }, // ♪♪‿♪♪
+    s4: { ev: [[3, 'n', 'タ'], [3, 'n', 'カ'], [3, 'n', 'タ'], [3, 'n', 'カ']] },  // タカタカ
+    es: { ev: [[6, 'n', 'タン'], [3, 'n', 'タ'], [3, 'n', 'カ']] },               // タンタカ
+    se: { ev: [[3, 'n', 'タ'], [3, 'n', 'カ'], [6, 'n', 'タン']] },               // タカタン
+    dE: { ev: [[9, 'n', 'タッ'], [3, 'n', 'カ']] },                               // タッカ
+    rs3: { ev: [[3, 'r', 'ウ'], [3, 'n', 'カ'], [3, 'n', 'タ'], [3, 'n', 'カ']] }, // ウカタカ
+    s2rs: { ev: [[3, 'n', 'タ'], [3, 'n', 'カ'], [3, 'r', 'ウ'], [3, 'n', 'カ']] }, // タカウカ
+    ses: { ev: [[3, 'n', 'タ'], [6, 'n', 'タン'], [3, 'n', 'タ']] },              // タタンタ
+    t3: { ev: [[4, 'n', 'タ'], [4, 'n', 'タ'], [4, 'n', 'タ']], tuplet: 3 },      // 3れんぷ
+    d6: { ev: [[18, 'n', 'ター']] },                                     // 6/8：♩.
+    qe6: { ev: [[12, 'n', 'タン'], [6, 'n', 'タ']] },                    // 6/8：♩♪
+    e36: { ev: [[6, 'n', 'タ'], [6, 'n', 'タ'], [6, 'n', 'タ']] },       // 6/8：♪♪♪
+    r6: { ev: [[12, 'r', 'ウン'], [6, 'n', 'タ']] },                     // 6/8：𝄽♪
+};
+Object.values(RHYTHM_CELLS).forEach(cell => { cell.ticks = cell.ev.reduce((sum, e) => sum + e[0], 0); });
+
+// 2はくの カード（教芸「２びょうしで リズムあそび」の ２拍子のリズムの例 ＋ ターアー）
+const RHYTHM_CARDS = [
+    ['q', 'q'], ['e', 'q'], ['q', 'e'], ['e', 'e'], ['q', 'r'],
+    ['r', 'q'], ['e', 'r'], ['r', 'e'], ['re', 'q'], ['re', 're'], ['h'],
+];
+
+const RHYTHM_PX = 110;      // 1はく（4ぶおんぷ）の はば（px）。16ぶ・3れんぷの レベルは ひろく
+const RHYTHM_PX_FINE = 170;
+const RHYTHM_BARLINE_GAP = 24; // しょうせつの せんは 1拍めの 音符の すこし まえ（px）
+
+// 長さの ゲージ：長さの はんぶん おすと 75%（ここまでで 長さ OK）、75% おすと 100%（いっぱい ＝ 長さ ぴったり）
+//   ゲージが RHYTHM_PASS に とどかない うちに はなすと「もう少し！」。目安の せんは 出さない（ねらわせない）
+const RHYTHM_PASS = 0.75;
+const RHYTHM_GAUGE_BARS = 1; // ゲージを 見せる しょうせつの 数（はじめから。null で ぜんぶ）。見せなくても 長さは はかる
+const RHYTHM_SYL_KEY = 'tamadoro.rhythm.syllables'; // よみがな：first2（はじめの 2しょうせつ）・all・none
+
+function rhythmGauge(tg, p) {
+    const x = Math.min(1, Math.max(0, p));
+    return x < 0.5 ? x * 1.5 : Math.min(1, 0.75 + (x - 0.5));
+}
 
 const rhythm = {
     run: null,
     raf: 0,
-    tapsBound: false,
+    inputBound: false,
+    press: null,     // いま おしている もの（{ pointerId } か { code }）
+    tone: null,      // おしている あいだの 音
+    tempoChoice: {}, // レベルごとに えらんだ はやさ（この あいだだけ おぼえる）
+    next: null,      // つぎも おなじ もんだい（ずれが あった とき）：{ level, bars, backingBars, bpm }
 };
+
+// ---------- はやさの スタンプ ----------
+//   tamadoro.rhythm.stamps：{ v: dataVersion, levels: { '2': [80, 60] } }（dataVersion が ちがえば からっぽ）
+const RHYTHM_STAMPS_KEY = 'tamadoro.rhythm.stamps';
+
+function rhythmStampData() {
+    const data = TamaStore.readJSON(RHYTHM_STAMPS_KEY, null);
+    const v = MODES.rhythm.dataVersion;
+    return data && data.v === v && data.levels ? data : { v, levels: {} };
+}
+
+function rhythmStamps(level) {
+    return rhythmStampData().levels[level] || [];
+}
+
+function rhythmSetStamps(level, list) {
+    const data = rhythmStampData();
+    data.levels[level] = list;
+    TamaStore.writeJSON(RHYTHM_STAMPS_KEY, data);
+}
+
+function rhythmClearStamps() {
+    localStorage.removeItem(RHYTHM_STAMPS_KEY);
+}
+
+function rhythmStampsComplete(level) {
+    const def = MODES.rhythm.levels[level - 1];
+    const got = rhythmStamps(level);
+    return !!(def && def.tempos) && def.tempos.every(bpm => got.includes(bpm));
+}
+
+// その はやさを えらべるか（きほんの はやさは いつも。ほかは きほんを クリアしてから）
+function rhythmTempoOpen(level, bpm) {
+    const def = MODES.rhythm.levels[level - 1];
+    return bpm === def.tempos[0] || rhythmStamps(level).includes(def.tempos[0]);
+}
+
+// ぜんぶ スタンプを もらった はくの レベルは「おまかせ」（はやさが ランダム）も えらべる。さいしょは おまかせ
+function rhythmTempoRandom(level) {
+    return !!MODES.rhythm.levels[level - 1].stampUnlock && rhythmStampsComplete(level);
+}
+
+// こんどの はやさ：えらんだ はやさ → おまかせ（ランダム）→ まだ スタンプの ない はやさ → きほん
+//   rhythm.tempoChoice[level] は はやさ（数）か 'random'（おまかせ）
+function rhythmPickTempo(level) {
+    const def = MODES.rhythm.levels[level - 1];
+    if (!def.tempos) return def.bpm;
+    const choice = rhythm.tempoChoice[level];
+    if (typeof choice === 'number' && rhythmTempoOpen(level, choice)) return choice;
+    if (rhythmTempoRandom(level)) return rhythmPick(def.tempos);
+    const got = rhythmStamps(level);
+    return def.tempos.find(bpm => !got.includes(bpm) && rhythmTempoOpen(level, bpm)) || def.tempos[0];
+}
+
+function rhythmTempoName(def, bpm) {
+    const k = def.tempos.indexOf(bpm);
+    const name = def.tempoNames ? `${def.tempoNames[k]} ` : '';
+    return `${name}${def.meter === '6/8' ? '♩.' : '♩'}=${bpm}`;
+}
+
+// レベル選びの ボタンの 下の スタンプ（モードの refreshLevelExtras から）
+function rhythmShowLevelStamps() {
+    MODES.rhythm.levels.forEach((def, i) => {
+        const level = i + 1;
+        const lock = document.getElementById(`lock${level}`);
+        if (!def.tempos || !lock) return;
+        let box = lock.querySelector('.level-stamps');
+        if (!box) {
+            box = document.createElement('div');
+            box.className = 'level-stamps';
+            lock.appendChild(box);
+        }
+        const got = rhythmStamps(level);
+        box.innerHTML = def.tempos.map(bpm => `<span class="level-stamp${got.includes(bpm) ? ' on' : ''}">${def.tempoNames ? def.tempoNames[def.tempos.indexOf(bpm)] : bpm}</span>`).join('');
+    });
+}
+
+// rescue：えらんだ レベルの 手前までは ドロップ（解放に いる数）と スタンプ（ぜんぶ）
+function rhythmRestoreLevels() {
+    const selected = parseInt(document.getElementById('levelSlider').value);
+    const levels = {};
+    MODES.rhythm.levels.forEach((def, i) => {
+        const level = i + 1;
+        const count = level < selected ? currentMode.coinsToUnlock(level + 1) : 0;
+        const image = count > 0 ? problemState.levelToImage[level] : null;
+        rescueSaveCoinInfo(level, { image, count });
+        if (def.tempos && level < selected) levels[level] = [...def.tempos];
+    });
+    TamaStore.writeJSON(RHYTHM_STAMPS_KEY, { v: MODES.rhythm.dataVersion, levels });
+}
 
 function rhythmLevelDef() {
     return currentMode.levels[problemState.level - 1];
@@ -37,117 +187,475 @@ function rhythmOffset() {
     return typeof value === 'number' ? value : 0;
 }
 
+function rhythmMeter(def) {
+    return RHYTHM_METERS[def.meter || '4/4'];
+}
+
+function rhythmPick(list) {
+    return list[Math.floor(Math.random() * list.length)];
+}
+
 
 // ---------- しょうせつを つくる ----------
 
-// tokens から 1しょうせつ（4はく）を ばらばらに。ぜんぶ やすみ・やすみ 3こ以上 には しない
-function rhythmMakeBar(tokens) {
-    for (let tries = 0; tries < 200; tries++) {
-        const bar = [];
-        let beats = 0;
-        while (beats < 4) {
-            const fits = tokens.filter(t => RHYTHM_TOKENS[t].beats <= 4 - beats);
-            const token = fits[Math.floor(Math.random() * fits.length)];
-            bar.push(token);
-            beats += RHYTHM_TOKENS[token].beats;
-        }
-        const rests = bar.filter(t => t === 'r').length;
-        if (rests < 3 && rests < bar.length) return bar;
-    }
-    return ['q', 'q', 'q', 'q'];
+// セルを pos から to まで ならべる（2はくの セルは 1・3拍め、3はくは しょうせつの はじめ だけ）
+function rhythmCellFits(id, pos, to, meter) {
+    const ticks = RHYTHM_CELLS[id].ticks;
+    if (ticks > to - pos) return false;
+    if (ticks === 24 && meter.bar !== 24 && pos % 24 !== 0) return false;
+    if (ticks === 36 && meter.pulse === 12 && pos !== 0) return false;
+    return true;
 }
 
-// レベル → しょうせつの ならび（required の ことばは どこかに かならず 入れる）
-function rhythmMakeBars(def) {
-    if (def.fixed) return def.fixed.map(bar => [...bar]);
+function rhythmFill(ids, meter, from, to) {
+    const out = [];
+    let pos = from;
+    while (pos < to) {
+        const fits = ids.filter(id => rhythmCellFits(id, pos, to, meter));
+        if (!fits.length) return null;
+        const id = rhythmPick(fits);
+        out.push(id);
+        pos += RHYTHM_CELLS[id].ticks;
+    }
+    return out;
+}
+
+// 2はくの カードを ならべて、あまりは 1はくの セルで
+function rhythmFillCards(def, meter, to) {
+    const out = [];
+    let pos = 0;
+    while (to - pos >= 24) {
+        const card = rhythmPick(RHYTHM_CARDS.filter(c => c.every(id => def.cells.includes(id))));
+        out.push(...card);
+        pos += 24;
+    }
+    const rest = rhythmFill(def.cells.filter(id => RHYTHM_CELLS[id].ticks === 12), meter, pos, to);
+    return rest ? out.concat(rest) : null;
+}
+
+function rhythmRestTicks(bar) {
+    return bar.flatMap(id => RHYTHM_CELLS[id].ev).filter(e => e[1] === 'r').reduce((sum, e) => sum + e[0], 0);
+}
+
+// 1しょうせつ（b は なんばんめ、n は ぜんぶで いくつ）
+//   endRest：さいごの 拍は 休符。endCell：さいごは その セル。phrase：2しょうせつ ずつ（1つめの おわりは 音符、2つめは 休符）
+function rhythmMakeBar(def, b, n) {
+    const meter = rhythmMeter(def);
+    if (def.beat) return Array(meter.bar / meter.pulse).fill('p');
+    const last = b === n - 1;
     for (let tries = 0; tries < 200; tries++) {
+        let tail = null;
+        if (def.phrase) tail = b % 2 === 1 ? 'r' : rhythmPick(['q', 'e', 're'].filter(id => def.cells.includes(id)));
+        else if (last && def.endRest) tail = 'r';
+        else if (last && def.endCell) tail = def.endCell;
+        const bodyTo = meter.bar - (tail ? RHYTHM_CELLS[tail].ticks : 0);
+        const body = def.cards ? rhythmFillCards(def, meter, bodyTo) : rhythmFill(def.cells, meter, 0, bodyTo);
+        if (!body) continue;
+        const bar = tail ? [...body, tail] : body;
+        if (rhythmRestTicks(bar) * 2 > meter.bar) continue; // やすみは はんぶん まで
+        return bar;
+    }
+    return meter.pulse === 18 ? ['d6', 'd6'] : Array(meter.bar / 12).fill('q');
+}
+
+// ---------- 4しょうせつの かたち（はじまり・つなぎ・もりあがり・おわり） ----------
+//   1しょうせつめ：はじまり（拍の 頭から 入る。むずかしい ときは 裏から：ウタ など）
+//   2しょうせつめ：つなぎ（おわりで ひと息：休符 か 長い 音）
+//   3しょうせつめ：もりあがり（1しょうせつめの まえ はんぶんを のこして、うしろは 休符なしで こまかく。音の 数が 1しょうせつめより おおい）
+//   4しょうせつめ：おわり（2しょうせつめの まえ はんぶんを のこして、さいごの 拍は 休符。その まえの 拍は タン・ウタ・タカタン）
+//   はじめの 2しょうせつが たね、うしろの 2しょうせつは その へんか。
+const RHYTHM_SHAPE = true;      // false で まえの つくりかた（しょうせつを ばらばらに）
+const RHYTHM_OFFBEAT = 0.2;      // 裏から はじまる もんだいの わりあい（その レベルで ドロップを とった あと）
+const RHYTHM_OFF_START = ['re', 'rs3', 'r6'];   // 裏から はじまる セル
+// 4しょうせつめの おわり：さいごの 拍は 休符、その まえの 拍は タン・ウタ・タカタン の どれか（タンを おおく）
+const RHYTHM_ENDING = [['q', 6], ['re', 1], ['se', 1]];
+const RHYTHM_BREATH = ['r', 'h', 'dh', 'd6'];   // つなぎの ひと息（休符 か 長い 音。ない レベルは 4ぶおんぷ）
+
+// たたく 音の 数（タイで つないだ 音は 1つ）
+function rhythmOnsets(bar) {
+    let n = 0, tied = false;
+    bar.flatMap(id => RHYTHM_CELLS[id].ev).forEach(e => { if (e[1] !== 'r' && !tied) n++; tied = e[3] === 'tie'; });
+    return n;
+}
+
+function rhythmTicks(cells) {
+    return cells.reduce((sum, id) => sum + RHYTHM_CELLS[id].ticks, 0);
+}
+
+// しょうせつの まえ はんぶん（はんぶんを こえない ところまでの セル）
+function rhythmHead(bar, meter) {
+    const half = Math.floor(meter.bar / 2 / meter.pulse) * meter.pulse;
+    const head = [];
+    let pos = 0;
+    for (const id of bar) {
+        if (pos + RHYTHM_CELLS[id].ticks > half) break;
+        head.push(id);
+        pos += RHYTHM_CELLS[id].ticks;
+    }
+    return head;
+}
+
+// head ＋ あいだ（cells から）＋ tail（セルの ならび）で 1しょうせつ（やすみは はんぶん まで）
+function rhythmBuild(meter, cells, head, tail = []) {
+    const from = rhythmTicks(head);
+    const to = meter.bar - rhythmTicks(tail);
+    if (to < from) return null;
+    let pos = to;
+    for (const id of tail) {
+        if (!rhythmCellFits(id, pos, meter.bar, meter)) return null;
+        pos += RHYTHM_CELLS[id].ticks;
+    }
+    const body = rhythmFill(cells, meter, from, to);
+    if (!body) return null;
+    const bar = [...head, ...body, ...tail];
+    return rhythmRestTicks(bar) * 2 > meter.bar ? null : bar;
+}
+
+// おもみつきで 1つ えらぶ（[[もの, おもみ], …]）
+function rhythmPickWeighted(list) {
+    let x = Math.random() * list.reduce((sum, [, w]) => sum + w, 0);
+    for (const [item, w] of list) { x -= w; if (x < 0) return item; }
+    return list[list.length - 1][0];
+}
+
+// 4しょうせつめの おわり（さいごの 拍 ＋ その まえの 拍）
+function rhythmEndingTail(def) {
+    if (def.endRest) {
+        const ends = RHYTHM_ENDING.filter(([id]) => id === 'q' || def.cells.includes(id));
+        return [rhythmPickWeighted(ends), 'r'];
+    }
+    return def.endCell ? [def.endCell] : [];
+}
+
+// ためして よい ものを えらぶ（ok に あう ものが なければ さいごに できた もの）
+function rhythmTry(make, ok, n = 40) {
+    let last = null;
+    for (let i = 0; i < n; i++) {
+        const bar = make();
+        if (!bar) continue;
+        last = bar;
+        if (ok(bar)) return bar;
+    }
+    return last;
+}
+
+function rhythmMakePhrase(def, offbeat) {
+    const meter = rhythmMeter(def);
+    const cells = def.cells;
+    const has = list => list.filter(id => cells.includes(id));
+    const r = offbeat ? Math.random() : 1;
+    const offStart = r < RHYTHM_OFFBEAT && has(RHYTHM_OFF_START).length ? rhythmPick(has(RHYTHM_OFF_START)) : null;
+    const startsOnBeat = bar => RHYTHM_CELLS[bar[0]].ev[0][1] !== 'r';
+
+    // 1：はじまり
+    const b1 = rhythmTry(() => rhythmBuild(meter, cells, offStart ? [offStart] : []), bar => offStart || startsOnBeat(bar));
+    if (!b1) return null;
+    // 2：つなぎ（さいごに ひと息）
+    const breath = has(RHYTHM_BREATH).length ? has(RHYTHM_BREATH) : has(['q']);
+    const b2 = rhythmTry(() => rhythmBuild(meter, cells, [], breath.length ? [rhythmPick(breath)] : []),
+        bar => bar.join() !== b1.join() && startsOnBeat(bar));
+    if (!b2) return null;
+    // 3：もりあがり（1の まえ はんぶん ＋ 休符の ない セルで こまかく）
+    const busy = cells.filter(id => RHYTHM_CELLS[id].ev.every(e => e[1] !== 'r'));
+    const head1 = rhythmHead(b1, meter);
+    const b3 = rhythmTry(() => rhythmBuild(meter, busy.length ? busy : cells, head1),
+        bar => rhythmOnsets(bar) > rhythmOnsets(b1));
+    if (!b3) return null;
+    // 4：おわり（2の まえ はんぶん ＋ さいごの 拍は 休符、その まえは タン・ウタ・タカタン。6/8 は きまった セル）
+    const differs = bar => bar.join() !== b2.join();
+    let b4 = rhythmTry(() => rhythmBuild(meter, cells, rhythmHead(b2, meter), rhythmEndingTail(def)), differs);
+    if (!b4 || !differs(b4)) b4 = rhythmTry(() => rhythmBuild(meter, cells, [], rhythmEndingTail(def)), differs) || b4; // まえ はんぶんを のこすと 2と おなじに なる とき
+    if (!b4) return null;
+    return [b1, b2, b3, b4];
+}
+
+// レベル → しょうせつの ならび（required の セルは どこかに かならず 入れる）
+//   offbeat：裏から はじまる・裏で おわる もんだいも 出す（4しょうせつの かたちの とき）
+function rhythmMakeBars(def, cells = null, offbeat = false) {
+    const d = cells ? { ...def, beat: false, cells, cards: false, required: [], endRest: false, endCell: null, phrase: false } : def;
+    const shape = RHYTHM_SHAPE && !cells && !d.beat && !d.cards && !d.phrase && d.bars === 4;
+    for (let tries = 0; shape && tries < 300; tries++) {
+        const bars = rhythmMakePhrase(d, offbeat);
+        if (!bars) continue;
+        // required は おわり（4の さいご 2拍）・裏からの 入りの ほかで さがす（そこで みたすと その かたちばかり ふえるので）
+        const b1 = RHYTHM_CELLS[bars[0][0]].ev[0][1] === 'r' ? bars[0].slice(1) : bars[0];
+        const core = [...b1, ...bars[1], ...bars[2], ...(d.endRest ? bars[3].slice(0, -2) : bars[3])];
+        if ((d.required || []).every(id => core.includes(id))) return bars;
+    }
+    for (let tries = 0; tries < 300; tries++) {
         const bars = [];
-        for (let i = 0; i < def.bars; i++) {
-            let bar = rhythmMakeBar(def.tokens);
+        for (let b = 0; b < d.bars; b++) {
+            let bar = rhythmMakeBar(d, b, d.bars);
             // となりと 同じ しょうせつは なるべく さける
-            for (let k = 0; k < 10 && bars.length && bar.join() === bars[bars.length - 1].join(); k++) bar = rhythmMakeBar(def.tokens);
+            for (let k = 0; k < 10 && !d.beat && bars.length && bar.join() === bars[bars.length - 1].join(); k++) bar = rhythmMakeBar(d, b, d.bars);
             bars.push(bar);
         }
         const all = bars.flat();
-        if ((def.required || []).every(t => all.includes(t))) return bars;
+        if ((d.required || []).every(id => all.includes(id))) return bars;
     }
-    return Array.from({ length: def.bars }, () => ['q', 'q', 'q', 'q']);
+    return Array.from({ length: d.bars }, (_, b) => rhythmMakeBar({ ...d, required: [] }, b, d.bars));
 }
 
-// しょうせつ → たたく 音符（はくの 位置）と、やすみ（ウン）の はんい
-function rhythmTimeline(bars) {
-    const notes = [];
-    const rests = [];
-    const tokens = [];
-    bars.forEach((bar, b) => {
-        let beat = RHYTHM_COUNT_IN + b * 4;
-        bar.forEach(token => {
-            const info = RHYTHM_TOKENS[token];
-            tokens.push({ token, beat, bar: b });
-            info.hits.forEach((h, i) => notes.push({ beat: beat + h, bar: b, token, i, result: null }));
-            if (token === 'r') rests.push({ from: beat, to: beat + 1, bar: b });
-            beat += info.beats;
+
+// ---------- じかんの 地図・たたく ものの 一覧 ----------
+
+function rhythmTimeline(def, bars, backingBars = null) {
+    const meter = rhythmMeter(def);
+    const pulsesPerBar = meter.bar / meter.pulse;
+    const countBars = Math.ceil(4 / pulsesPerBar);     // はじめの カウント（4パルス いじょう、しょうせつ ぜんぶ）
+    const countTicks = countBars * meter.bar;
+    const totalBars = countBars + bars.length;
+
+    // 速度の 地図（しょうせつごと）
+    const segs = [];
+    let time = 0;
+    for (let b = 0; b < totalBars; b++) {
+        const body = b - countBars;
+        const bpm = def.tempo ? def.tempo[Math.max(0, body)] : def.bpm;
+        const spt = 60 / bpm / meter.pulse;
+        segs.push({ tick: b * meter.bar, t: time, spt, bpm });
+        time += meter.bar * spt;
+    }
+    const endTick = totalBars * meter.bar;
+    const endT = time;
+    const segAtTick = tick => { let s = segs[0]; for (const seg of segs) if (seg.tick <= tick) s = seg; return s; };
+    const segAtTime = t => { let s = segs[0]; for (const seg of segs) if (seg.t <= t) s = seg; return s; };
+    const timeOf = tick => { const s = segAtTick(tick); return s.t + (tick - s.tick) * s.spt; };
+    const tickAt = t => { const s = segAtTime(t); return s.tick + (t - s.t) / s.spt; };
+
+    // 音符・休符・★
+    const events = [];
+    bars.forEach((bar, bi) => {
+        let tick = countTicks + bi * meter.bar;
+        bar.forEach(id => {
+            const cell = RHYTHM_CELLS[id];
+            cell.ev.forEach(([ticks, kind, syl, tie]) => {
+                events.push({ tick, ticks, kind, syl, tie: tie === 'tie', tuplet: cell.tuplet || 0, bar: bi, cell: id });
+                tick += ticks;
+            });
         });
     });
-    return { notes, rests, tokens, beats: RHYTHM_COUNT_IN + bars.length * 4 };
+
+    // たたく もの（タイで つないだ 音は 1つ）・休符
+    const targets = [];
+    const rests = [];
+    events.forEach((ev, i) => {
+        if (ev.kind === 'r') { rests.push({ tick: ev.tick, ticks: ev.ticks, bar: ev.bar }); return; }
+        if (ev.cont) return;
+        const tg = { tick: ev.tick, ticks: ev.ticks, bar: ev.bar, els: [i], star: ev.kind === 's', result: null, len: null };
+        let j = i;
+        while (events[j].tie && events[j + 1]) {
+            j++;
+            events[j].cont = true;
+            tg.ticks += events[j].ticks;
+            tg.els.push(j);
+        }
+        tg.syl = ev.syl;
+        tg.checkLen = !def.beat && !ev.tuplet && tg.ticks >= 6; // 長さを 見るのは 8ぶ いじょう（16ぶ・3れんぷは おした 時刻だけ）
+        const next = events[j + 1];
+        tg.restAfter = next && next.kind === 'r' ? next : null;
+        targets.push(tg);
+    });
+    targets.forEach(tg => {
+        tg.t = timeOf(tg.tick);
+        tg.end = timeOf(tg.tick + tg.ticks);
+        if (tg.restAfter) {
+            tg.restT = timeOf(tg.restAfter.tick);
+            tg.restEnd = timeOf(tg.restAfter.tick + tg.restAfter.ticks);
+        }
+    });
+    rests.forEach(r => { r.t = timeOf(r.tick); r.end = timeOf(r.tick + r.ticks); });
+
+    // メトロノーム（パルスごと）。こころの はく・つられないは、きえる ところが ある
+    //   kind：'first' 1拍めの ピ・'beat' ほかの 拍の ト・'sub' 8ぶの うらの テ（subdivide の レベル）
+    //   accent の レベル（ひょうし）は 1拍めが 'strong'（ピ ＋ ドン）
+    const clicks = [];
+    const step = def.subdivide ? 6 : meter.pulse;
+    for (let tick = 0; tick < endTick; tick += step) {
+        const body = Math.floor(tick / meter.bar) - countBars;
+        if (body >= 0 && def.silent && def.silent.includes(body)) continue;
+        if (body >= 0 && def.backing) continue;
+        const kind = tick % meter.pulse !== 0 ? 'sub' : tick % meter.bar !== 0 ? 'beat' : def.accent ? 'strong' : 'first';
+        clicks.push({ tick, t: timeOf(tick), kind });
+    }
+
+    // うしろで 鳴る リズム（つられない）
+    const backing = [];
+    (backingBars || []).forEach((bar, bi) => {
+        let tick = countTicks + bi * meter.bar;
+        bar.forEach(id => RHYTHM_CELLS[id].ev.forEach(([ticks, kind, syl]) => {
+            if (kind === 'n') backing.push({ tick, ticks, syl, t: timeOf(tick), end: timeOf(tick + ticks) });
+            tick += ticks;
+        }));
+    });
+
+    return { meter, countBars, countTicks, endTick, endT, segs, timeOf, tickAt, events, targets, rests, clicks, backing };
 }
 
 
 // ---------- がくふ（流れる 帯） ----------
 
-function rhythmX(beat) {
-    return 40 + beat * RHYTHM_PX;
+function rhythmPpt(def) {
+    const fine = (def.cells || []).some(id => RHYTHM_CELLS[id].ev.some(e => e[0] < 6));
+    return (fine ? RHYTHM_PX_FINE : RHYTHM_PX) / RHYTHM_TPQ;
 }
 
-// 4ぶきゅうふ（ギザギザ）の かたち
-function rhythmRestPath(x) {
-    return `M ${x - 3},48 L ${x + 7},62 L ${x - 3},74 L ${x + 7},88 C ${x - 6},84 ${x - 8},94 ${x},100`;
+function rhythmX(tick, ppt = rhythm.run ? rhythm.run.ppt : RHYTHM_PX / RHYTHM_TPQ) {
+    return 60 + tick * ppt;
 }
 
-function rhythmScoreSVG(timeline, bars) {
-    const width = rhythmX(timeline.beats + 2);
-    const parts = [];
-    // せん・はくの しるし
+function rhythmStarPath(x, y, r) {
+    const pts = [];
+    for (let k = 0; k < 10; k++) {
+        const a = -Math.PI / 2 + k * Math.PI / 5;
+        const rr = k % 2 === 0 ? r : r * 0.45;
+        pts.push(`${(x + rr * Math.cos(a)).toFixed(1)},${(y + rr * Math.sin(a)).toFixed(1)}`);
+    }
+    return `M ${pts.join(' L ')} Z`;
+}
+
+// 休符の かたち
+function rhythmRestSVG(x, ticks) {
+    if (ticks >= 24) return `<rect class="rh-rest-fill" x="${x - 12}" y="71" width="24" height="9"/>`;
+    if (ticks >= 12) return `<path class="rh-rest" d="M ${x - 3},48 L ${x + 7},62 L ${x - 3},74 L ${x + 7},88 C ${x - 6},84 ${x - 8},94 ${x},100"/>`;
+    const eighth = `<path class="rh-rest" d="M ${x - 4},64 Q ${x + 2},71 ${x + 8},62 L ${x},98"/><circle class="rh-rest-fill" cx="${x - 3}" cy="63" r="4"/>`;
+    if (ticks >= 6) return eighth;
+    return `<path class="rh-rest" d="M ${x - 2},56 Q ${x + 4},63 ${x + 10},54 L ${x - 2},104 M ${x - 6},74 Q ${x},81 ${x + 6},72"/>`
+        + `<circle class="rh-rest-fill" cx="${x - 1}" cy="55" r="4"/><circle class="rh-rest-fill" cx="${x - 5}" cy="73" r="4"/>`;
+}
+
+// がくふの たての ならび：いちばん 上に 拍の 点（RHYTHM_TOP の 中）、その下に がくふ、いちばん 下に よみがな
+const RHYTHM_TOP = 26;
+const RHYTHM_SCORE_H = 186;
+
+function rhythmScoreSVG(def, tl, ppt) {
+    const X = tick => rhythmX(tick, ppt);
+    const meter = tl.meter;
+    const width = X(tl.endTick) + 2 * RHYTHM_TPQ * ppt;
+    const top = [];   // 拍の 点の 段
+    const parts = []; // がくふ（RHYTHM_TOP だけ 下げる）
+    const window = meter.pulse === 18 ? 18 : 12; // 連こうを つなぐ まとまり（1拍）
+
     parts.push(`<line class="rh-line" x1="0" y1="80" x2="${width}" y2="80"/>`);
-    for (let beat = 0; beat < timeline.beats; beat++) {
-        parts.push(`<circle class="rh-tick" cx="${rhythmX(beat)}" cy="112" r="3"/>`);
+    // ひょうし
+    parts.push(`<text class="rh-meter" x="24" y="72" text-anchor="middle">${meter.top}</text><text class="rh-meter" x="24" y="100" text-anchor="middle">${meter.bottom}</text>`);
+    // 拍の 点（がくふの 上。しょうせつの はじめは 大きく）・はじめの カウント
+    for (let tick = 0; tick < tl.endTick; tick += meter.pulse) {
+        const accent = tick % meter.bar === 0;
+        top.push(`<circle class="rh-tick${accent ? ' accent' : ''}" cx="${X(tick)}" cy="13" r="${accent ? 6 : 4}"/>`);
+        if (tick < tl.countTicks) parts.push(`<text class="rh-count" x="${X(tick)}" y="62" text-anchor="middle">${(tick % meter.bar) / meter.pulse + 1}</text>`);
     }
-    // はじめの 1・2・3・4
-    for (let beat = 0; beat < RHYTHM_COUNT_IN; beat++) {
-        parts.push(`<text class="rh-count" x="${rhythmX(beat)}" y="92" text-anchor="middle">${beat + 1}</text>`);
-    }
-    // しょうせつの せん
-    bars.forEach((bar, b) => {
-        const x = rhythmX(RHYTHM_COUNT_IN + b * 4) - RHYTHM_PX * 0.4;
-        parts.push(`<line class="rh-barline" x1="${x}" y1="40" x2="${x}" y2="120"/>`);
+    // しょうせつの せん（はじめの カウントの あいだにも）・速度
+    let lastBpm = null;
+    tl.segs.forEach((seg, b) => {
+        const x = X(seg.tick) - RHYTHM_BARLINE_GAP;
+        if (b >= 1) parts.push(`<line class="rh-barline${b < tl.countBars ? ' count' : ''}" x1="${x}" y1="40" x2="${x}" y2="120"/>`);
+        if (def.tempo && seg.bpm !== lastBpm) top.push(`<text class="rh-tempo" x="${X(seg.tick) + 12}" y="20">♩=${seg.bpm}</text>`);
+        lastBpm = seg.bpm;
     });
-    const endX = rhythmX(timeline.beats) - RHYTHM_PX * 0.4;
+    const endX = X(tl.endTick) - RHYTHM_BARLINE_GAP;
     parts.push(`<line class="rh-barline end" x1="${endX}" y1="40" x2="${endX}" y2="120"/>`);
 
-    // 音符・やすみ・ことば
-    let noteIndex = 0;
-    timeline.tokens.forEach(({ token, beat }) => {
-        const x = rhythmX(beat);
-        const info = RHYTHM_TOKENS[token];
-        if (token === 'r') {
-            parts.push(`<path class="rh-rest" d="${rhythmRestPath(x)}"/>`);
-        } else if (token === 'e') {
-            const x2 = rhythmX(beat + 0.5);
-            parts.push(`<g class="rh-note" data-n="${noteIndex}"><ellipse class="rh-head" cx="${x}" cy="80" rx="11" ry="8" transform="rotate(-22 ${x} 80)"/><line class="rh-stem" x1="${x + 10}" y1="77" x2="${x + 10}" y2="26"/></g>`);
-            parts.push(`<g class="rh-note" data-n="${noteIndex + 1}"><ellipse class="rh-head" cx="${x2}" cy="80" rx="11" ry="8" transform="rotate(-22 ${x2} 80)"/><line class="rh-stem" x1="${x2 + 10}" y1="77" x2="${x2 + 10}" y2="26"/></g>`);
-            parts.push(`<rect class="rh-beam" x="${x + 8}" y="24" width="${x2 - x + 4}" height="8" rx="2"/>`);
-        } else {
-            const hollow = token === 'h' ? ' hollow' : '';
-            parts.push(`<g class="rh-note${hollow}" data-n="${noteIndex}"><ellipse class="rh-head" cx="${x}" cy="80" rx="11" ry="8" transform="rotate(-22 ${x} 80)"/><line class="rh-stem" x1="${x + 10}" y1="77" x2="${x + 10}" y2="26"/></g>`);
+    // こころの はく：きえる しょうせつ
+    (def.silent || []).forEach(b => {
+        if (def.silent.includes(b - 1)) return; // つづいて きえる しょうせつは まとめて 1つ
+        let n = 1;
+        while (def.silent.includes(b + n)) n++;
+        const x1 = X(tl.countTicks + b * meter.bar) - RHYTHM_BARLINE_GAP;
+        const w = n * meter.bar * ppt;
+        parts.push(`<rect class="rh-silent" x="${x1}" y="34" width="${w}" height="100" rx="14"/>`);
+        parts.push(`<text class="rh-silent-text" x="${x1 + w / 2}" y="28" text-anchor="middle">こころで かぞえよう</text>`);
+    });
+
+    // 長さの ゲージ（おしている あいだ うまっていく。75% で OK、いっぱいで ぴったり）
+    tl.targets.forEach((tg, n) => {
+        if (!tg.checkLen || (RHYTHM_GAUGE_BARS !== null && tg.bar >= RHYTHM_GAUGE_BARS)) return;
+        const x1 = X(tg.tick) - 4;
+        const w = Math.max(8, X(tg.tick + tg.ticks) - X(tg.tick) - 6);
+        parts.push(`<rect class="rh-band" x="${x1}" y="102" width="${w}" height="9" rx="4.5"/>`);
+        parts.push(`<rect class="rh-fill" data-f="${n}" data-w="${w}" x="${x1}" y="102" width="0" height="9" rx="4.5"/>`);
+    });
+
+    // 連こう（8ぶ・16ぶ・3れんぷを 1拍ずつ つなぐ）
+    const evTarget = new Map();
+    tl.targets.forEach((tg, n) => tg.els.forEach(i => evTarget.set(i, n)));
+    const groups = [];
+    let group = [];
+    tl.events.forEach((ev, i) => {
+        const beamable = ev.kind === 'n' && ev.ticks < 12;
+        const prev = group.length ? tl.events[group[group.length - 1]] : null;
+        if (!beamable || (prev && Math.floor(prev.tick / window) !== Math.floor(ev.tick / window))) {
+            if (group.length) groups.push(group);
+            group = [];
         }
-        noteIndex += info.hits.length;
-        // ことば（タン・タ タ・ウン・ター アー）
-        info.syllables.forEach((syllable, i) => {
-            const sx = rhythmX(beat + (token === 'e' ? i * 0.5 : i));
-            parts.push(`<text class="rh-syllable${token === 'r' ? ' rest' : ''}" x="${sx}" y="146" text-anchor="middle">${syllable}</text>`);
+        if (beamable) group.push(i);
+    });
+    if (group.length) groups.push(group);
+    const beamed = new Set(groups.filter(g => g.length > 1).flat());
+
+    // 音符・★・休符
+    let restIndex = 0;
+    tl.events.forEach((ev, i) => {
+        const x = X(ev.tick);
+        if (ev.kind === 'r') {
+            parts.push(`<g class="rh-restmark" data-r="${restIndex++}">${rhythmRestSVG(x, ev.ticks)}</g>`);
+        } else if (ev.kind === 's') {
+            const bar = ev.bar;
+            const hide = (def.silent || []).includes(bar) ? ' rh-hide' : '';
+            parts.push(`<g class="rh-note rh-star-note${hide}" data-n="${evTarget.get(i)}"><path class="rh-star" d="${rhythmStarPath(x, 80, 19)}"/></g>`);
+        } else {
+            const hollow = ev.ticks >= 24 ? ' hollow' : '';
+            let g = `<g class="rh-note${hollow}" data-n="${evTarget.get(i)}"><ellipse class="rh-head" cx="${x}" cy="80" rx="11" ry="8" transform="rotate(-22 ${x} 80)"/>`;
+            g += `<line class="rh-stem" x1="${x + 10}" y1="77" x2="${x + 10}" y2="26"/>`;
+            if ([9, 18, 36].includes(ev.ticks)) g += `<circle class="rh-dot" cx="${x + 19}" cy="76" r="3.5"/>`;
+            if (ev.ticks < 12 && !beamed.has(i)) {
+                const flags = ev.ticks <= 3 ? 2 : 1;
+                for (let k = 0; k < flags; k++) g += `<path class="rh-flag" d="M ${x + 10},${26 + k * 11} q 15,9 9,28"/>`;
+            }
+            parts.push(g + '</g>');
+        }
+        // タイ
+        if (ev.tie && tl.events[i + 1]) {
+            const x2 = X(tl.events[i + 1].tick);
+            parts.push(`<path class="rh-tie" d="M ${x + 6},92 Q ${(x + x2) / 2},106 ${x2 - 6},92"/>`);
+        }
+        // ことば（★は 1・2・3・4。よみがなは rh-kana：はじめの 2しょうせつ いがいは rh-later。タイの うしろの 音は 書かない）
+        if (ev.kind !== 's' && i > 0 && tl.events[i - 1].tie) return;
+        const syl = ev.kind === 's' ? String((ev.tick % meter.bar) / meter.pulse + 1) : ev.syl;
+        const cls = ev.kind === 's'
+            ? `rh-syllable${(def.silent || []).includes(ev.bar) ? ' rh-hide' : ''}`
+            : `rh-syllable rh-kana${ev.kind === 'r' ? ' rest' : ''}${ev.bar >= 2 ? ' rh-later' : ''}`;
+        syl.split('|').forEach((s, k) => {
+            const sx = X(ev.tick + k * RHYTHM_TPQ);
+            parts.push(`<text class="${cls}" x="${sx}" y="152" text-anchor="middle">${s}</text>`);
         });
     });
-    return `<svg class="rh-score" width="${width}" height="160" viewBox="0 0 ${width} 160">${parts.join('')}</svg>`;
+    groups.filter(g => g.length > 1).forEach(g => {
+        const evs = g.map(i => tl.events[i]);
+        const xs = evs.map(ev => X(ev.tick) + 10);
+        parts.push(`<rect class="rh-beam" x="${xs[0] - 1.5}" y="23" width="${xs[xs.length - 1] - xs[0] + 3}" height="7"/>`);
+        evs.forEach((ev, k) => {
+            if (ev.ticks > 3) return;
+            const next = evs[k + 1];
+            const prev = evs[k - 1];
+            if (next && next.ticks <= 3) {
+                parts.push(`<rect class="rh-beam" x="${xs[k] - 1.5}" y="34" width="${xs[k + 1] - xs[k] + 3}" height="6"/>`);
+            } else if (!(prev && prev.ticks <= 3)) {
+                const toLeft = !!prev;
+                parts.push(`<rect class="rh-beam" x="${toLeft ? xs[k] - 13 : xs[k] - 1.5}" y="34" width="14.5" height="6"/>`);
+            }
+        });
+        if (evs[0].tuplet) parts.push(`<text class="rh-tuplet" x="${(xs[0] + xs[xs.length - 1]) / 2}" y="16" text-anchor="middle">3</text>`);
+    });
+
+    // うしろで 鳴る リズム（つられない。小さく うすく）
+    tl.backing.forEach(bk => {
+        const x = X(bk.tick);
+        parts.push(`<circle class="rh-ghost" cx="${x}" cy="38" r="6"/><text class="rh-ghost-syl" x="${x}" y="22" text-anchor="middle">${bk.syl}</text>`);
+    });
+
+    return `<svg class="rh-score" width="${width}" height="${RHYTHM_SCORE_H}" viewBox="0 0 ${width} ${RHYTHM_SCORE_H}">`
+        + `${top.join('')}<g transform="translate(0 ${RHYTHM_TOP})">${parts.join('')}</g></svg>`;
 }
 
 
@@ -161,44 +669,125 @@ function rhythmStartLevel(level) {
     problemState.mistakeCount = 0;
     problemState.levelMistakes = 0;
     problemState.mistakes = [];
-    const def = rhythmLevelDef();
+    const base = rhythmLevelDef();
+    // ずれが あった あとは おなじ もんだい（rhythm.next。はやさも おなじ）
+    const same = rhythm.next && rhythm.next.level === level ? rhythm.next : null;
+    const bpm = same ? same.bpm : rhythmPickTempo(level);
+    const def = base.tempos ? { ...base, bpm } : base; // えらんだ はやさで
+    clearCoinsOnDOM(); // はやさを かえて やりなおす ときも、右上の ドロップを 2じゅうに しない
     restoreCoins(level);
 
-    const bars = rhythmMakeBars(def);
-    const timeline = rhythmTimeline(bars);
+    const bars = same ? same.bars : rhythmMakeBars(def, null, TamaStore.getCoins(level).length > 0);
+    const backingBars = same ? same.backingBars : def.backing ? rhythmMakeBars({ ...def, bars: def.bars }, def.backing) : null;
+    const tl = rhythmTimeline(def, bars, backingBars);
+    const ppt = rhythmPpt(def);
     rhythm.run = {
         def,
         bars,
-        timeline,
-        phase: 'ready',   // ready（えらぶ）・demo（おてほん）・play（たたく）・done
-        start: 0,         // 1はくめ（はじめの 1）の 音の時計の 時刻
-        spb: 60 / def.bpm, // 1はくの 秒
+        backingBars,
+        tl,
+        ppt,
+        phase: 'ready',   // ready（えらぶ）・demo（おてほん）・play（おす）・done
+        start: 0,         // はじめの カウントの 1 の 音の時計の 時刻
         bus: null,
-        taps: [],         // ちょうせい：たたいた ずれ
+        taps: [],         // ちょうせい：おした ずれ
+        held: null,       // いま おしつづけている 音符
+        pressing: false,  // いま おしている か
         barDone: new Set(),
-        streak: 0,
+        barFlags: new Set(), // ミス・もう少し！・おしい！ が あった しょうせつ
+        counts: { short: 0, late: 0, presses: 0 }, // presses：カウントの あとに おした かず
+        bpm,
     };
     problemState.patterns = bars;
 
-    document.getElementById('rhythmLane').innerHTML = rhythmScoreSVG(timeline, bars);
+    document.getElementById('rhythmLane').innerHTML = rhythmScoreSVG(def, tl, ppt);
+    document.getElementById('rhythmSylToggle').style.display = def.beat ? 'none' : '';
+    document.getElementById('rhythmPopup').className = 'rhythm-popup'; // まえの キラッを 消す（画面を 出しなおすと アニメが また はじまる）
+    document.querySelector('#rhythmScreen .rhythm-hitline').classList.remove('flash');
+    rhythmApplySyllables();
     document.getElementById('rhythmHint').textContent = def.hint || '';
+    document.querySelector('#rhythmPad span').textContent = def.beat ? '★' : 'おす';
+    rhythmShowTempos();
     rhythmShowReady();
-    rhythmBindTaps();
+    rhythmBindInput();
+}
+
+// はやさの えらびかた（おてほん・スタートの 上。スタンプ つき）
+function rhythmShowTempos() {
+    const run = rhythm.run;
+    const level = problemState.level;
+    const def = rhythmLevelDef();
+    const box = document.getElementById('rhythmTempos');
+    box.innerHTML = '';
+    box.classList.toggle('none', !def.tempos);
+    if (!def.tempos) return;
+    const random = rhythmTempoRandom(level);
+    const choice = rhythm.tempoChoice[level];
+    const got = rhythmStamps(level);
+    const label = document.createElement('span');
+    label.className = 'rhythm-tempos-label';
+    label.textContent = 'はやさ';
+    box.appendChild(label);
+    const add = (value, html, on, disabled) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'rhythm-tempo';
+        button.dataset.bpm = value;
+        button.classList.toggle('on', on);
+        button.disabled = disabled;
+        button.innerHTML = html;
+        button.addEventListener('click', () => {
+            rhythm.tempoChoice[level] = value === 'random' ? 'random' : Number(value);
+            rhythm.next = null; // はやさを かえたら あたらしい もんだい
+            button.blur(); // スペースキーで また おされないように（スペースは「おす」）
+            rhythmStartLevel(level);
+        });
+        box.appendChild(button);
+    };
+    // ぜんぶ スタンプを もらったら「おまかせ」（ランダム）も。さいしょは おまかせ
+    const auto = random && typeof choice !== 'number';
+    if (random) add('random', 'おまかせ', auto, false);
+    def.tempos.forEach(bpm => {
+        const open = rhythmTempoOpen(level, bpm);
+        const stamp = `<span class="rhythm-stamp">${got.includes(bpm) ? '✓' : ''}</span>`;
+        add(bpm, `${open ? '' : '🔒 '}${rhythmTempoName(def, bpm)}${stamp}`, !auto && bpm === run.bpm, !open);
+    });
+    if (auto) box.querySelectorAll('.rhythm-tempo').forEach(b => b.classList.toggle('now', Number(b.dataset.bpm) === run.bpm));
+}
+
+// よみがなの 出しかた（右上の きりかえ。おぼえておく）
+function rhythmSyllableMode() {
+    const mode = TamaStore.readJSON(RHYTHM_SYL_KEY, 'first2');
+    return ['first2', 'all', 'none'].includes(mode) ? mode : 'first2';
+}
+
+function rhythmApplySyllables() {
+    const mode = rhythmSyllableMode();
+    const lane = document.getElementById('rhythmLane');
+    ['first2', 'all', 'none'].forEach(m => lane.classList.toggle(`syl-${m}`, m === mode));
+    document.querySelectorAll('#rhythmSylToggle [data-syl]').forEach(b => {
+        b.classList.toggle('on', b.dataset.syl === mode);
+        b.setAttribute('aria-pressed', b.dataset.syl === mode ? 'true' : 'false');
+    });
 }
 
 function rhythmShowReady(note = '') {
     const run = rhythm.run;
     run.phase = 'ready';
-    requestAnimationFrame(() => { if (rhythm.run === run) rhythmPlaceLane(-1); }); // 画面が 見えてから（はばが きまってから）
+    requestAnimationFrame(() => { if (rhythm.run === run) rhythmPlaceLane(-RHYTHM_TPQ); }); // 画面が 見えてから（はばが きまってから）
     document.getElementById('rhythmStartButtons').style.display = '';
+    document.getElementById('rhythmTempos').style.display = '';
     document.getElementById('rhythmDemo').style.display = run.def.calibrate ? 'none' : '';
     const muted = TamaSound.muted ? '（おと が「なし」に なっているよ。おんがくのへやで「あり」に してね）' : '';
-    document.getElementById('rhythmMessage').textContent = note || (run.def.calibrate
-        ? 'カチッ に 合わせて、どこでも いいから たたいてね'
-        : 'おてほんを きいてから、スタート！') + muted;
-    document.getElementById('rhythmInfo').textContent = `${run.def.bpm}テンポ・${run.bars.length}しょうせつ`;
+    const first = run.def.calibrate
+        ? 'ピッ に 合わせて、どこでも いいから ★を おしてね'
+        : run.def.beat ? 'おてほんを きいてから、スタート！ ★は ポンと おすだけ' : 'おてほんを きいてから、スタート！ 音符は のばして おしてね';
+    document.getElementById('rhythmMessage').textContent = (note || first) + muted;
+    const tempo = run.def.tempo ? `♩=${run.def.tempo[0]}〜${Math.max(...run.def.tempo)}` : run.def.meter === '6/8' ? `♩.=${run.def.bpm}` : `♩=${run.def.bpm}`;
+    document.getElementById('rhythmInfo').textContent = `${tempo}・${run.def.meter || '4/4'}・${run.bars.length}しょうせつ`;
 }
 
+// もういちど：ずれが あった あとは おなじ もんだい、ぜんぶ ぴったりの あとは つぎの もんだい（rhythm.next）
 function rhythmRetryLevel() {
     document.getElementById('completionModal').style.display = 'none';
     document.getElementById('mistakeModal').style.display = 'none';
@@ -207,7 +796,11 @@ function rhythmRetryLevel() {
 }
 
 function rhythmStopLevel() {
+    const retry = document.querySelector('#completionModal button[onclick="retryLevel()"]');
+    if (retry) retry.textContent = 'もういちどちょうせん'; // ほかの モードの ために もとに もどす
     cancelAnimationFrame(rhythm.raf);
+    rhythmStopTone();
+    rhythm.press = null;
     const run = rhythm.run;
     if (run && run.bus) run.bus.disconnect();
     rhythm.run = null;
@@ -216,26 +809,34 @@ function rhythmStopLevel() {
 
 // ---------- ならす（おてほん・スタート） ----------
 
-// メトロノーム（と、おてほんなら たいこ）を まとめて 予約して、帯を 流しはじめる
+// メトロノーム・おてほん・うしろの リズムを まとめて 予約して、帯を 流しはじめる
 function rhythmBegin(phase) {
     const run = rhythm.run;
-    if (!run || (run.phase !== 'ready')) return;
+    if (!run || run.phase !== 'ready') return;
     TamaSound.unlock();
     run.phase = phase;
-    run.timeline.notes.forEach(n => { n.result = null; });
-    document.querySelectorAll('#rhythmLane .rh-note').forEach(n => n.classList.remove('perfect', 'good', 'miss'));
+    run.held = null;
     run.barDone = new Set();
+    run.barFlags = new Set();
+    run.counts = { short: 0, late: 0, presses: 0 };
     run.taps = [];
+    run.tl.targets.forEach(tg => { tg.result = null; tg.len = null; tg.full = false; });
+    document.querySelectorAll('#rhythmLane .rh-note, #rhythmLane .rh-restmark').forEach(n => n.classList.remove('perfect', 'good', 'miss', 'short', 'late'));
+    document.querySelectorAll('#rhythmLane .rh-fill').forEach(f => { f.setAttribute('width', 0); f.classList.remove('pass', 'full'); });
+    run.tl.rests.forEach(r => { r.missed = false; });
     document.getElementById('rhythmStartButtons').style.display = 'none';
+    document.getElementById('rhythmTempos').style.display = 'none';
     document.getElementById('rhythmMessage').textContent = phase === 'demo' ? 'おてほん。きいてね' : '';
 
     run.start = TamaSound.now() + 0.6;
     run.bus = TamaSound.bus();
-    for (let beat = 0; beat < run.timeline.beats; beat++) {
-        TamaSound.click(run.start + beat * run.spb, beat % 4 === 0, run.bus);
-    }
+    run.tl.clicks.forEach(c => TamaSound.click(run.start + c.t, c.kind, run.bus));
+    run.tl.backing.forEach(bk => TamaSound.tone(run.start + bk.t, (bk.end - bk.t) * 0.85, run.bus, 76, 0.22));
     if (phase === 'demo') {
-        run.timeline.notes.forEach(n => TamaSound.drum(run.start + n.beat * run.spb, run.bus));
+        run.tl.targets.forEach(tg => {
+            if (tg.star) TamaSound.drum(run.start + tg.t, run.bus);
+            else TamaSound.tone(run.start + tg.t, (tg.end - tg.t) * 0.92, run.bus);
+        });
     }
     if (phase === 'play') {
         problemState.problemStartedAt = Date.now();
@@ -244,31 +845,35 @@ function rhythmBegin(phase) {
     rhythm.raf = requestAnimationFrame(rhythmFrame);
 }
 
-// いまの はく（聞こえている 音で）
-function rhythmBeatNow() {
+// スタートからの びょう（聞こえている 音で）。judged は ちょうせいの ずれを ひいた もの
+function rhythmNow(judged = false) {
     const run = rhythm.run;
-    return (TamaSound.heardTime() - run.start) / run.spb;
+    const offset = judged && !run.def.calibrate ? rhythmOffset() : 0;
+    return TamaSound.heardTime() - run.start - offset;
 }
 
-function rhythmPlaceLane(beat) {
+function rhythmPlaceLane(tick) {
+    const run = rhythm.run;
     const lane = document.getElementById('rhythmLane');
     const hitX = lane.clientWidth * 0.25;
     const svg = lane.querySelector('.rh-score');
-    if (svg) svg.style.transform = `translateX(${hitX - rhythmX(beat)}px)`;
+    if (svg) svg.style.transform = `translateX(${hitX - rhythmX(tick, run.ppt)}px)`;
 }
 
 function rhythmFrame() {
     const run = rhythm.run;
     if (!run || (run.phase !== 'demo' && run.phase !== 'play')) return;
-    const beat = rhythmBeatNow();
-    rhythmPlaceLane(beat);
-    // はじめの 1・2・3・4 を 大きく
-    const count = Math.floor(beat);
-    document.getElementById('rhythmCount').textContent = count >= 0 && count < RHYTHM_COUNT_IN ? String(count + 1) : '';
+    const tl = run.tl;
+    const now = rhythmNow();
+    const tick = tl.tickAt(now);
+    rhythmPlaceLane(tick);
+    // はじめの カウントを 大きく
+    const count = Math.floor((tick % tl.meter.bar) / tl.meter.pulse);
+    document.getElementById('rhythmCount').textContent = tick >= 0 && tick < tl.countTicks ? String(count + 1) : '';
 
-    if (run.phase === 'play') rhythmCheckMisses(beat);
+    if (run.phase === 'play') rhythmCheck(rhythmNow(true));
 
-    if (beat > run.timeline.beats + 0.5) {
+    if (now > tl.endT + 0.4) {
         if (run.phase === 'demo') {
             if (run.bus) run.bus.disconnect();
             rhythmShowReady();
@@ -281,129 +886,211 @@ function rhythmFrame() {
 }
 
 
-// ---------- たたく ----------
+// ---------- おす・はなす ----------
 
-function rhythmBindTaps() {
-    if (rhythm.tapsBound) return;
-    rhythm.tapsBound = true;
-    // 画面の どこを たたいても いい（ドロップの上でも）。ボタン・モーダルは のぞく
+function rhythmBindInput() {
+    if (rhythm.inputBound) return;
+    rhythm.inputBound = true;
+    const onScreen = () => document.getElementById('rhythmScreen').style.display === 'block';
+    // 画面の どこを おしても いい（ドロップの上でも）。ボタン・モーダルは のぞく
     document.addEventListener('pointerdown', event => {
-        if (document.getElementById('rhythmScreen').style.display !== 'block') return;
+        if (!onScreen()) return;
         if (event.target.closest('button, #completionModal, #mistakeModal, #dataModal, input, label')) return;
         if (event.pointerType === 'mouse' && event.button !== 0) return;
-        rhythmTap(event.timeStamp);
+        rhythmInputDown({ pointerId: event.pointerId }, event.timeStamp);
     }, true);
+    const up = event => {
+        if (rhythm.press && rhythm.press.pointerId === event.pointerId) rhythmInputUp(event.timeStamp);
+    };
+    document.addEventListener('pointerup', up, true);
+    document.addEventListener('pointercancel', up, true);
     document.addEventListener('keydown', event => {
-        if (document.getElementById('rhythmScreen').style.display !== 'block') return;
+        if (!onScreen()) return;
         if (event.repeat || !(event.code === 'Space' || event.code === 'Enter' || /^Key[A-Z]$/.test(event.code))) return;
         if (event.code === 'Space') event.preventDefault();
-        rhythmTap(event.timeStamp);
+        rhythmInputDown({ code: event.code }, event.timeStamp);
+    });
+    document.addEventListener('keyup', event => {
+        if (rhythm.press && rhythm.press.code === event.code) rhythmInputUp(event.timeStamp);
     });
 }
 
-function rhythmTap(eventTimeStamp) {
+function rhythmInputDown(press, eventTimeStamp) {
+    if (rhythm.press) rhythmInputUp(eventTimeStamp); // 2本めの ゆび：まえの ほうは はなした ことに
+    rhythm.press = press;
+    rhythmPress(TamaSound.heardTime(eventTimeStamp));
+}
+
+function rhythmInputUp(eventTimeStamp) {
+    rhythm.press = null;
+    rhythmRelease(TamaSound.heardTime(eventTimeStamp));
+}
+
+function rhythmStopTone() {
+    if (rhythm.tone) rhythm.tone.release();
+    rhythm.tone = null;
+}
+
+// おした（heard は 音の時計の 時刻）
+function rhythmPress(heard) {
     const run = rhythm.run;
     if (!run || run.phase === 'done') return;
-    TamaSound.drum();
+    rhythmStopTone();
+    if (run.def.beat) TamaSound.drum();
+    else rhythm.tone = TamaSound.toneStart();
     const pad = document.getElementById('rhythmPad');
     pad.classList.remove('hit');
     void pad.offsetWidth;
-    pad.classList.add('hit');
+    pad.classList.add('hit', 'down');
+    run.pressing = true;
     if (run.phase !== 'play') return;
-    rhythmJudge(TamaSound.heardTime(eventTimeStamp));
-}
 
-// たたいた 時刻（音の時計）→ いちばん 近い まだの 音符と くらべる
-function rhythmJudge(heard) {
-    const run = rhythm.run;
     const def = run.def;
     const calibrate = !!def.calibrate;
-    const offset = calibrate ? 0 : rhythmOffset();
-    const beat = (heard - offset - run.start) / run.spb;
+    const t = heard - run.start - (calibrate ? 0 : rhythmOffset());
     const window = calibrate ? 0.35 : def.good;
-
+    // おした かず（カウントの ところは かぞえない。1つめの 音符を はやめに おした ぶんは かぞえる）
+    if (!calibrate && t >= run.tl.timeOf(run.tl.countTicks) - def.good) run.counts.presses++;
     let best = null;
-    run.timeline.notes.forEach(n => {
-        if (n.result) return;
-        const diff = (beat - n.beat) * run.spb; // 秒
-        if (Math.abs(diff) <= window && (!best || Math.abs(diff) < Math.abs(best.diff))) best = { note: n, diff };
+    run.tl.targets.forEach(tg => {
+        if (tg.result) return;
+        const diff = t - tg.t;
+        if (Math.abs(diff) <= window && (!best || Math.abs(diff) < Math.abs(best.diff))) best = { tg, diff };
     });
 
     if (best) {
-        const { note, diff } = best;
+        const { tg, diff } = best;
         if (calibrate) {
             run.taps.push(diff);
-            note.result = 'perfect';
+            tg.result = 'perfect';
         } else {
-            note.result = Math.abs(diff) <= def.perfect ? 'perfect' : 'good';
+            tg.result = Math.abs(diff) <= def.perfect ? 'perfect' : 'good';
         }
-        rhythmMarkNote(note);
-        const word = note.result === 'perfect' ? 'ぴったり！' : diff < 0 ? 'いいね（はやめ）' : 'いいね（おそめ）';
-        rhythmPopup(calibrate ? '♪' : word, note.result);
+        rhythmMarkNote(tg);
+        run.held = tg.star ? null : tg;
+        rhythmFlash(calibrate ? 'tap' : tg.result);
         return;
     }
-    // おやすみ（ウン）の ところで たたいた
-    const rest = run.timeline.rests.find(r => beat >= r.from + 0.15 && beat < r.to - 0.15);
+    run.held = null;
+    // 休符の ところで あたらしく おした → ミス（1つの 休符で 1かい だけ かぞえる）
+    //   つぎの 音符の すこし まえ（いいね の はんい）なら、それは はやめに おした 音符（上で きまる）
+    const rest = run.tl.rests.find(r => t >= r.t - 0.02 && t < r.end);
     if (rest && !calibrate) {
-        rhythmPopup('ウンは おやすみ！', 'miss');
-        rhythmAddMistake(rest.bar, 'ウン（おやすみ）で たたいた');
+        rhythmFlash('miss');
+        document.querySelectorAll(`#rhythmLane .rh-restmark[data-r="${run.tl.rests.indexOf(rest)}"]`).forEach(el => el.classList.add('miss'));
+        if (!rest.missed) rhythmAddMistake(rest.bar, '休符で おした');
+        rest.missed = true;
     }
 }
 
-// まにあわなかった 音符は ミス
-function rhythmCheckMisses(beatNow) {
+// はなした
+function rhythmRelease(heard) {
     const run = rhythm.run;
-    const window = run.def.calibrate ? 0.35 : run.def.good;
-    run.timeline.notes.forEach(n => {
-        if (n.result) return;
-        const offset = run.def.calibrate ? 0 : rhythmOffset();
-        if ((beatNow - offset / run.spb - n.beat) * run.spb > window) {
-            n.result = 'miss';
-            rhythmMarkNote(n);
-            if (!run.def.calibrate) {
-                rhythmPopup('ミス', 'miss');
-                rhythmAddMistake(n.bar, `${RHYTHM_TOKENS[n.token].syllables[n.i] || ''}を たたけなかった`);
+    rhythmStopTone();
+    document.getElementById('rhythmPad').classList.remove('down');
+    if (run) run.pressing = false;
+    if (!run || run.phase !== 'play') return;
+    const tg = run.held;
+    run.held = null;
+    if (!tg || tg.len || !tg.checkLen) return;
+    const t = heard - run.start - rhythmOffset();
+    rhythmFillNote(tg, t);
+    if (rhythmGauge(tg, (t - tg.t) / (tg.end - tg.t)) < RHYTHM_PASS - 1e-9) {
+        tg.len = 'short';
+        run.counts.short++;
+        run.barFlags.add(tg.bar);
+        rhythmMarkNote(tg, 'short');
+        rhythmFlash('short');
+    } else {
+        tg.len = 'ok';
+    }
+}
+
+// 毎フレーム：まにあわなかった 音符・休符まで おしつづけ・しょうせつの おわり
+function rhythmCheck(now) {
+    const run = rhythm.run;
+    const def = run.def;
+    const window = def.calibrate ? 0.35 : def.good;
+    run.tl.targets.forEach(tg => {
+        if (tg.result || now - tg.t <= window) return;
+        tg.result = 'miss';
+        rhythmMarkNote(tg);
+        if (!def.calibrate) {
+            rhythmFlash('miss');
+            rhythmAddMistake(tg.bar, tg.star ? '★を おせなかった' : `${tg.syl.split('|')[0] || ''}を おせなかった`);
+        }
+    });
+
+    // おしつづけている 音符：帯を うめる。休符に 入っても おしていたら「おしい！」
+    const held = run.held;
+    if (held && run.pressing) {
+        rhythmFillNote(held, now);
+        if (held.restAfter && !held.len) {
+            const grace = Math.min(0.15, (held.restEnd - held.restT) * 0.4);
+            if (now > held.restT + grace) {
+                held.len = 'late';
+                run.counts.late++;
+                run.barFlags.add(held.bar);
+                rhythmMarkNote(held, 'late');
+                rhythmFlash('late');
             }
         }
-    });
-    // しょうせつが おわったら：ミスなしなら ドロップ
+    }
+
+    // しょうせつが おわったら：入りが ぜんぶ ぴったりなら 金の ドロップが とぶ
+    const tickNow = run.tl.tickAt(now);
     run.bars.forEach((bar, b) => {
         if (run.barDone.has(b)) return;
-        const notes = run.timeline.notes.filter(n => n.bar === b);
-        if (notes.some(n => !n.result)) return;
-        if (beatNow < RHYTHM_COUNT_IN + b * 4 + 4) return;
+        const targets = run.tl.targets.filter(tg => tg.bar === b);
+        if (targets.some(tg => !tg.result)) return;
+        if (tickNow < run.tl.countTicks + (b + 1) * run.tl.meter.bar + 2) return;
+        if (run.held && run.held.bar === b && run.pressing && run.held.checkLen && !run.held.len) return; // まだ おしている
         run.barDone.add(b);
-        const clean = notes.every(n => n.result !== 'miss') && !run.barMisses?.has(b);
-        History.recordProblem(currentMode.id, bar.map(t => RHYTHM_TOKENS[t].syllables.join('')).join('・'), clean, 0);
-        if (clean && !run.def.calibrate) {
-            run.streak++;
-            throwCoin(problemState.level, run.streak % 4 === 0, 50, 1); // 4しょうせつ ごとに 金
-        } else {
-            run.streak = 0;
-        }
+        const clean = targets.every(tg => tg.result !== 'miss') && !run.barFlags.has(b);
+        const perfect = targets.every(tg => tg.result === 'perfect') && !run.barFlags.has(b);
+        const label = def.beat ? '★'.repeat(targets.length) : bar.map(id => RHYTHM_CELLS[id].ev.map(e => e[2].replace(/\|/g, '')).join('')).join('・');
+        History.recordProblem(currentMode.id, label, clean, 0);
+        if (perfect && !def.calibrate) throwCoin(problemState.level, true, 50, 1);
     });
+}
+
+// ゲージを うめる（now は スタートからの びょう）
+function rhythmFillNote(tg, now) {
+    const run = rhythm.run;
+    const g = rhythmGauge(tg, (now - tg.t) / (tg.end - tg.t));
+    if (g >= 1 - 1e-9) tg.full = true;
+    const fill = document.querySelector(`#rhythmLane .rh-fill[data-f="${run.tl.targets.indexOf(tg)}"]`);
+    if (!fill) return; // ゲージを 見せない しょうせつ（RHYTHM_GAUGE_BARS）
+    fill.setAttribute('width', Math.max(0, g * Number(fill.dataset.w)));
+    fill.classList.toggle('pass', g >= RHYTHM_PASS - 1e-9);
+    fill.classList.toggle('full', g >= 1 - 1e-9);
 }
 
 function rhythmAddMistake(bar, what) {
     const run = rhythm.run;
-    run.barMisses = run.barMisses || new Set();
-    run.barMisses.add(bar);
+    run.barFlags.add(bar);
     problemState.mistakeCount++;
     problemState.levelMistakes++;
     problemState.mistakes.push({ bar: bar + 1, what });
 }
 
-function rhythmMarkNote(note) {
-    const run = rhythm.run;
-    const index = run.timeline.notes.indexOf(note);
-    const el = document.querySelector(`#rhythmLane .rh-note[data-n="${index}"]`);
-    if (el) el.classList.add(note.result);
+function rhythmMarkNote(tg, cls = tg.result) {
+    const index = rhythm.run.tl.targets.indexOf(tg);
+    document.querySelectorAll(`#rhythmLane .rh-note[data-n="${index}"]`).forEach(el => el.classList.add(cls));
 }
 
-function rhythmPopup(text, kind) {
+// はんていを 色で 見せる：たたく せんが その 色に 光る。ぴったりは キラッと ★
+//   kind：perfect・good・short・late・miss・tap（ちょうせい）
+function rhythmFlash(kind) {
+    const line = document.querySelector('#rhythmScreen .rhythm-hitline');
+    line.dataset.kind = kind;
+    line.classList.remove('flash');
+    void line.offsetWidth;
+    line.classList.add('flash');
+    if (kind !== 'perfect') return;
     const popup = document.getElementById('rhythmPopup');
-    popup.textContent = text;
-    popup.className = `rhythm-popup ${kind}`;
+    popup.textContent = '★';
+    popup.className = 'rhythm-popup sparkle';
     void popup.offsetWidth;
     popup.classList.add('show');
 }
@@ -411,25 +1098,51 @@ function rhythmPopup(text, kind) {
 
 // ---------- おわり ----------
 
+// おわり：けっかで ドロップと つぎを きめる（RHYTHM_OUTCOMES）
+//   gold   入りが ぜんぶ ぴったり → 金。つぎの もんだい
+//   normal 入りが ぜんぶ ぴったり、でも 長さの はんぶん まで おさない 音符が RHYTHM_SHORT_LIMIT こ いじょう → そのレベルの 色。つぎの もんだい
+//   gray   ぴったりで ない 入りが ある（いいね・おせなかった・休符で おした）→ はいいろ。おなじ もんだいを もういちど
+//   none   休符まで おしつづけた（おしい！）・ミスが maxMistakes こ いじょう → ドロップ なし。おなじ もんだいを もういちど
+//   はやさの スタンプは gold・normal の とき
+const RHYTHM_SHORT_LIMIT = 3;
+const RHYTHM_GRAY = '/img/Nmaru.png';
+
+// おしすぎ：音符（タイで つないだ 音は 1つ）より おおく おした
+function rhythmTooMany(run) {
+    return run.counts.presses > run.tl.targets.length;
+}
+
+function rhythmOutcome(run) {
+    const misses = problemState.levelMistakes;
+    if (misses >= currentMode.maxMistakes || run.counts.late > 0 || rhythmTooMany(run)) return 'none';
+    if (misses > 0 || run.tl.targets.some(tg => tg.result !== 'perfect')) return 'gray';
+    if (run.counts.short >= RHYTHM_SHORT_LIMIT) return 'normal';
+    return 'gold';
+}
+
 function rhythmFinish() {
     const run = rhythm.run;
     run.phase = 'done';
     if (run.bus) run.bus.disconnect();
+    rhythmStopTone();
     document.getElementById('rhythmCount').textContent = '';
     const level = problemState.level;
     stopTimer();
-    const notes = run.timeline.notes;
-    const perfect = notes.filter(n => n.result === 'perfect').length;
-    const good = notes.filter(n => n.result === 'good').length;
+    const targets = run.tl.targets;
+    const perfect = targets.filter(tg => tg.result === 'perfect').length;
+    const good = targets.filter(tg => tg.result === 'good').length;
     const misses = problemState.levelMistakes;
+    const { short, late } = run.counts;
+    let drop = null;
+    let outcome = 'gold';
 
     if (run.def.calibrate) {
-        // ちょうせい：たたいた ずれの まんなか（中央値）を おぼえる
+        // ちょうせい：おした ずれの まんなか（中央値）を おぼえる
         if (run.taps.length < 5) {
             if (run.bus) run.bus.disconnect();
-            run.timeline.notes.forEach(n => { n.result = null; });
+            targets.forEach(tg => { tg.result = null; });
             document.querySelectorAll('#rhythmLane .rh-note').forEach(n => n.classList.remove('perfect', 'good', 'miss'));
-            rhythmShowReady('カチッ に 合わせて、5かい いじょう たたいてね。もういちど！');
+            rhythmShowReady('ピッ に 合わせて、5かい いじょう おしてね。もういちど！');
             return;
         }
         const sorted = [...run.taps].sort((a, b) => a - b);
@@ -440,45 +1153,63 @@ function rhythmFinish() {
         document.getElementById('modalTitle').textContent = 'ちょうせい できたよ！';
         document.getElementById('clearTime').textContent = `ずれ ${ms >= 0 ? '+' : ''}${ms}ミリびょう（${Math.abs(ms) < 30 ? 'ぴったり' : ms > 0 ? 'すこし おそめ' : 'すこし はやめ'}）`;
         document.getElementById('bestTime').textContent = 'この ずれの ぶんを なおして はんていするよ';
+        rhythm.next = null;
+        drop = createRewardCoin(level, false); // ちょうせいは いつも そのレベルの色
     } else {
-        if (misses >= currentMode.maxMistakes) {
-            rhythmShowMistakeModal();
-            return;
+        outcome = rhythmOutcome(run);
+        run.outcome = outcome;
+        const same = outcome === 'gray' || outcome === 'none';
+        // おなじ もんだいを もういちど（はやさも おなじ）。つぎの もんだいは あたらしく つくる
+        rhythm.next = same ? { level, bars: run.bars, backingBars: run.backingBars, bpm: run.bpm } : null;
+        document.getElementById('modalTitle').textContent = same ? 'もういちど ちょうせん！' : currentMode.texts.clearTitle(level);
+        document.getElementById('clearTime').textContent = run.def.beat
+            ? `ぴったり ${perfect}こ・いいね ${good}こ・ミス ${misses}こ`
+            : `ぴったり ${perfect}こ・いいね ${good}こ・もう少し！ ${short}こ・おしい！ ${late}こ・ミス ${misses}こ`;
+        const notes = {
+            gold: 'ぜんぶ ぴったり！ 金の ドロップ',
+            normal: 'ぜんぶ ぴったり！ 音を もっと のばすと 金の ドロップ',
+            gray: 'ずれた ところが あったよ。おなじ もんだいを もういちど',
+            none: rhythmTooMany(run) ? `音符より おおく おしたよ（音符 ${targets.length}こ・おした ${run.counts.presses}かい）。おなじ もんだいを もういちど`
+                : late > 0 ? '休符まで おしつづけた ところが あったよ。おなじ もんだいを もういちど'
+                : 'ミスが おおかったよ。おなじ もんだいを もういちど',
+        };
+        const stamp = same ? '' : rhythmGiveStamp(level, run.bpm);
+        document.getElementById('bestTime').textContent = stamp ? `${stamp}　${notes[outcome]}` : notes[outcome];
+        if (outcome !== 'none') {
+            drop = createRewardCoin(level, outcome === 'gold', outcome === 'gold', outcome === 'gray' ? RHYTHM_GRAY : null);
         }
-        document.getElementById('modalTitle').textContent = currentMode.texts.clearTitle(level);
-        document.getElementById('clearTime').textContent = `ぴったり ${perfect}こ・いいね ${good}こ・ミス ${misses}こ`;
-        document.getElementById('bestTime').textContent = misses === 0 ? 'ミス なし！' : `ミスは ${currentMode.maxMistakes - 1}こ まで だいじょうぶ`;
     }
     const weakResult = document.getElementById('weakClearResult');
     if (weakResult) weakResult.style.display = 'none';
+    // 「もういちど」の ボタン：おなじ もんだい か つぎの もんだい か（rhythmStopLevel で もとに もどす）
+    const retry = document.querySelector('#completionModal button[onclick="retryLevel()"]');
+    if (retry) retry.textContent = rhythm.next ? 'もういちど おなじ もんだい' : 'つぎの もんだい';
     document.getElementById('completionModal').style.display = 'flex';
     problemState.mistakeCount = misses;
-    const drop = createRewardCoin(level, !run.def.calibrate); // ちょうせいは いつも そのレベルの色
     History.addEntry({
-        mode: currentMode.id, level, ms: endTime - startTime, total: notes.length,
-        miss: misses, cleared: true, drop, paused: false, weakChallenge: false,
+        mode: currentMode.id, level, ms: endTime - startTime, total: targets.length,
+        miss: misses, cleared: !!drop, drop, paused: false, weakChallenge: false,
     });
 }
 
-function rhythmShowMistakeModal() {
-    const run = rhythm.run;
-    run.phase = 'done';
-    History.addEntry({
-        mode: currentMode.id, level: problemState.level, ms: Date.now() - startTime, total: run.timeline.notes.length,
-        miss: problemState.levelMistakes, cleared: false, drop: null, paused: false, weakChallenge: false,
-    });
-    document.getElementById('maxMistakes').textContent = problemState.levelMistakes;
-    const list = document.getElementById('mistakeList');
-    list.innerHTML = '';
-    problemState.mistakes.map(m => `${m.bar}しょうせつめ：${m.what}`).forEach(text => {
-        const li = document.createElement('li');
-        li.textContent = text;
-        list.appendChild(li);
-    });
-    document.getElementById('mistakeModal').style.display = 'flex';
-    problemState.mistakeCount = 0;
+// クリアした はやさに スタンプ。あたらしく ひらいた ことを ことばで かえす（なければ ''）
+function rhythmGiveStamp(level, bpm) {
+    const def = MODES.rhythm.levels[level - 1];
+    if (!def.tempos) return '';
+    const got = rhythmStamps(level);
+    if (got.includes(bpm)) return '';
+    rhythmSetStamps(level, [...got, bpm]);
+    const name = rhythmTempoName(def, bpm);
+    if (rhythmStampsComplete(level) && def.stampUnlock) {
+        delete rhythm.tempoChoice[level]; // そろったら おまかせ（ランダム）から
+        return `${name} の スタンプ！ ${def.done || ''} つぎの レベルが ひらいたよ`;
+    }
+    if (bpm === def.tempos[0]) {
+        const others = def.tempos.slice(1).map(b => rhythmTempoName(def, b)).join('・');
+        return `${name} の スタンプ！ ${others} にも ちょうせん できるよ`;
+    }
+    return `${name} の スタンプ！`;
 }
-
 
 ENGINES.rhythm = {
     screenId: 'rhythmScreen',
@@ -490,4 +1221,9 @@ ENGINES.rhythm = {
 };
 
 document.getElementById('rhythmDemo').addEventListener('click', () => rhythmBegin('demo'));
+document.querySelectorAll('#rhythmSylToggle [data-syl]').forEach(button => button.addEventListener('click', () => {
+    TamaStore.writeJSON(RHYTHM_SYL_KEY, button.dataset.syl);
+    rhythmApplySyllables();
+    button.blur(); // スペースキーで また きりかわらないように（スペースは「おす」）
+}));
 document.getElementById('rhythmStart').addEventListener('click', () => rhythmBegin('play'));

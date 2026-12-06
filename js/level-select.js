@@ -132,12 +132,17 @@ function updateWeakBadges() {
 function renderLevelButtons() {
     const container = document.querySelector('.select-level-buttons');
     container.innerHTML = '';
+    container.classList.toggle('has-tabs', !!currentMode.groups);
+    levelTabs.selected = null;
+    levelTabs.newest = null;
+    if (currentMode.groups) renderLevelTabs(container);
 
     currentMode.levels.forEach((def, i) => {
         const level = i + 1;
 
         const pair = document.createElement('div');
         pair.className = 'level-pair';
+        if (def.group) pair.dataset.group = def.group;
 
         // lockN：解放されるまで隠しておく（解放の判定は js/menu.js の unlockLevels）
         const lock = document.createElement('div');
@@ -197,6 +202,55 @@ function renderLevelButtons() {
     const keepWeak = (lastWeakModeId === currentMode.id) ? isWeakMode : false;
     lastWeakModeId = currentMode.id;
     toggleWeakMode(keepWeak);
+}
+
+
+// ---------- まとまりの タブ（モードに groups が あるとき。リズム） ----------
+//   えらんだ まとまりの ボタンだけ 出す。ひらいたときは いちばん あたらしく ひらいた レベルの タブ。
+//   まだ ひとつも ひらいていない まとまりの タブは うすく 🔒（おせない）
+
+const levelTabs = { selected: null, newest: null };
+
+function renderLevelTabs(container) {
+    const tabs = document.createElement('div');
+    tabs.className = 'level-tabs';
+    currentMode.groups.forEach(group => {
+        const tab = document.createElement('button');
+        tab.type = 'button';
+        tab.className = 'level-tab';
+        tab.dataset.group = group.id;
+        tab.textContent = group.label;
+        tab.addEventListener('click', () => {
+            if (tab.classList.contains('locked')) return;
+            levelTabs.selected = group.id;
+            refreshLevelTabs();
+        });
+        tabs.appendChild(tab);
+    });
+    container.appendChild(tabs);
+}
+
+function refreshLevelTabs() {
+    if (!currentMode || !currentMode.groups) return;
+    const open = level => level === 1 || currentMode.isUnlocked(level);
+    let newest = 1;
+    for (let level = 1; level <= currentMode.levelCount; level++) if (open(level)) newest = level;
+    const groupOf = level => currentMode.levels[level - 1].group;
+    // あたらしい レベルが ひらいたら、その タブへ
+    if (!levelTabs.selected || newest !== levelTabs.newest) levelTabs.selected = groupOf(newest);
+    levelTabs.newest = newest;
+
+    document.querySelectorAll('.level-tabs .level-tab').forEach(tab => {
+        const id = tab.dataset.group;
+        const unlocked = currentMode.levels.some((def, i) => def.group === id && open(i + 1));
+        const label = currentMode.groups.find(g => g.id === id).label;
+        tab.classList.toggle('locked', !unlocked);
+        tab.classList.toggle('on', id === levelTabs.selected);
+        tab.textContent = unlocked ? label : `🔒 ${label}`;
+    });
+    document.querySelectorAll('.select-level-buttons .level-pair[data-group]').forEach(pair => {
+        pair.style.display = pair.dataset.group === levelTabs.selected ? '' : 'none';
+    });
 }
 
 

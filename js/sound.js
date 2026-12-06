@@ -8,7 +8,8 @@
 //   TamaSound.chord(name)       正解したときの、小さな ばんそう（C・F・G・G7）
 //   TamaSound.loadSE(url)       効果音（mp3 など）を読みこむ → TamaSound.playSE(読みこんだもの)
 //   TamaSound.musicSession(on)  iPhone のマナーモードでも 音が出るようにする（おんがくの画面だけ）
-//   TamaSound.click・drum・heardTime  リズムの メトロノーム・たいこ・タップの 時刻（音の時計で）
+//   TamaSound.click・drum・heardTime  リズムの メトロノーム（ピッ）・たいこ・タップの 時刻（音の時計で）
+//   TamaSound.toneStart・tone   リズムの のびる 音（おしている あいだ・おてほん）
 //   TamaSound.applause()        拍手（マスタークラスの えんそうの おわり）
 
 const TamaSound = {
@@ -388,21 +389,41 @@ const TamaSound = {
         return gain;
     },
 
-    // メトロノームの カチッ（accent：1拍め は 高く）。when は 音の時計の 時刻
-    click(when, accent = false, bus = null) {
+    // メトロノーム。when は 音の時計の 時刻
+    //   kind：'first'・true 1拍めの ピ（高い）、false・'beat' ほかの 拍の ト、'sub' 8ぶの うらの テ（小さく）
+    //   'strong' ピ ＋ ひくい ドン（ひょうしの レベル）。8ぶの うらが あると「ピ テ ト テ ト テ ト テ」、ないと「ピ ト ト ト」
+    click(when, kind = false, bus = null) {
         const ctx = this.live();
         if (!ctx) return;
+        const out = bus || this.master;
+        const { freq, gain } = kind === 'strong' ? { freq: 1760, gain: 0.26 }
+            : kind === true || kind === 'first' ? { freq: 1760, gain: 0.2 }
+            : kind === 'sub' ? { freq: 1318, gain: 0.05 }
+            : { freq: 880, gain: 0.16 };
         const osc = ctx.createOscillator();
         osc.type = 'square';
-        osc.frequency.value = accent ? 1760 : 1175;
+        osc.frequency.value = freq;
         const amp = ctx.createGain();
         amp.gain.setValueAtTime(0.0001, when);
-        amp.gain.linearRampToValueAtTime(accent ? 0.22 : 0.13, when + 0.002);
-        amp.gain.setTargetAtTime(0.0001, when + 0.004, 0.018);
+        amp.gain.linearRampToValueAtTime(gain, when + 0.002);
+        amp.gain.setTargetAtTime(0.0001, when + 0.004, kind === 'sub' ? 0.012 : 0.018);
         osc.connect(amp);
-        amp.connect(bus || this.master);
+        amp.connect(out);
         osc.start(when);
         osc.stop(when + 0.12);
+        if (kind !== 'strong') return;
+        const low = ctx.createOscillator();
+        low.type = 'triangle';
+        low.frequency.setValueAtTime(330, when);
+        low.frequency.exponentialRampToValueAtTime(140, when + 0.08);
+        const lowAmp = ctx.createGain();
+        lowAmp.gain.setValueAtTime(0.0001, when);
+        lowAmp.gain.linearRampToValueAtTime(0.45, when + 0.003);
+        lowAmp.gain.setTargetAtTime(0.0001, when + 0.01, 0.04);
+        low.connect(lowAmp);
+        lowAmp.connect(out);
+        low.start(when);
+        low.stop(when + 0.3);
     },
 
     // たいこの ポン（タップしたとき・おてほん）
@@ -422,6 +443,62 @@ const TamaSound = {
         amp.connect(bus || this.master);
         osc.start(t);
         osc.stop(t + 0.5);
+    },
+
+    // リズムの のびる 音（おしている あいだ 鳴る。おてほんは when・seconds で 予約）
+    //   toneStart() は 返り値の release() で 止める。tone(when, seconds) は 音の時計の when から seconds びょう
+    toneStart(midi = 67, { gain = 0.3, bus = null } = {}) {
+        const ctx = this.live();
+        if (!ctx) return { release() {} };
+        const voice = this.toneVoice(ctx, midi, ctx.currentTime, gain, bus);
+        let released = false;
+        return {
+            release() {
+                if (released) return;
+                released = true;
+                voice.stop(ctx.currentTime);
+            },
+        };
+    },
+
+    tone(when, seconds, bus = null, midi = 67, gain = 0.3) {
+        const ctx = this.live();
+        if (!ctx) return;
+        this.toneVoice(ctx, midi, when, gain, bus).stop(when + Math.max(0.05, seconds));
+    },
+
+    // 三角波＋すこしの 矩形波（木の 笛のような、長さが よく わかる 音）
+    toneVoice(ctx, midi, t, gain, bus) {
+        const freq = this.frequency(midi);
+        const amp = ctx.createGain();
+        amp.gain.setValueAtTime(0.0001, t);
+        amp.gain.linearRampToValueAtTime(gain, t + 0.008);
+        amp.gain.setTargetAtTime(gain * 0.7, t + 0.01, 0.08);
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.value = freq * 6;
+        const oscs = [['triangle', 1], ['square', 0.12]].map(([type, level]) => {
+            const osc = ctx.createOscillator();
+            osc.type = type;
+            osc.frequency.value = freq;
+            const g = ctx.createGain();
+            g.gain.value = level;
+            osc.connect(g);
+            g.connect(filter);
+            osc.start(t);
+            return osc;
+        });
+        filter.connect(amp);
+        amp.connect(bus || this.master);
+        return {
+            stop(at) {
+                const end = Math.max(at, t + 0.02);
+                if (amp.gain.cancelAndHoldAtTime) amp.gain.cancelAndHoldAtTime(end);
+                else amp.gain.cancelScheduledValues(end);
+                amp.gain.setTargetAtTime(0.0001, end, 0.025);
+                oscs.forEach(osc => osc.stop(end + 0.2));
+            },
+        };
     },
 
     // 拍手（パチパチパチ…）。when 秒あとから、seconds 秒。かえすのは 鳴っている 長さ（秒）
