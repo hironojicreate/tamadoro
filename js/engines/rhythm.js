@@ -1257,30 +1257,50 @@ function rhythmFlash(kind) {
 
 // ---------- おわり ----------
 
-// おわり：せいかくさ（rhythmAccuracy）と 入りの ミスで ドロップと つぎを きめる（Ver.6.3.104〜）
-//   入りの ミス ＝ おせなかった 音符 ＋ 休符で おした（problemState.levelMistakes。いいね・おしい！・もう少し！は ミスでは ない）
-//   gold   入りの ミス 0・せいかくさ 90% いじょう → 金。つぎの もんだい
-//   normal 入りの ミス 0・せいかくさ 80% いじょう → そのレベルの 色。つぎの もんだい
-//   gray   入りの ミス 1こ まで・せいかくさ 70% いじょう → はいいろ（べた塗り）。おなじ もんだいを もういちど
-//   none   それ いがい → ドロップ なし。おなじ もんだいを もういちど
+// おわり：せいかくさ（rhythmAccuracy）と 入りの ずれで ドロップと つぎを きめる（Ver.6.3.104〜。6.3.105 で ドロップなしを きびしく）
+//   入りの ずれ ＝ ぴったりで ない 入り（いいね・おせなかった）と 休符で おした ところの 数（rhythmZure）
+//   ドロップ なし（せいかくさも 50% まで）：音符より おおく おした・すくなく おした（rhythmPressMismatch。休符で おした ぶんも 入る）、
+//     入りの ずれが 4こ いじょう
+//   gold   入りの ずれ 0・せいかくさ 90% いじょう → 金。つぎの もんだい
+//   normal 入りの ずれ 0・せいかくさ 80% いじょう → そのレベルの 色。つぎの もんだい
+//   gray   入りの ずれ 1こ まで・せいかくさ 70% いじょう → はいいろ（べた塗り）。おなじ もんだいを もういちど
+//   none   それ いがい（70% みまんは かならず なし）→ ドロップ なし。おなじ もんだいを もういちど
 //   はやさの スタンプは gold・normal の とき
 const RHYTHM_GRADES = [
-    { outcome: 'gold', maxMisses: 0, minAccuracy: 90 },
-    { outcome: 'normal', maxMisses: 0, minAccuracy: 80 },
-    { outcome: 'gray', maxMisses: 1, minAccuracy: 70 },
+    { outcome: 'gold', maxZure: 0, minAccuracy: 90 },
+    { outcome: 'normal', maxZure: 0, minAccuracy: 80 },
+    { outcome: 'gray', maxZure: 1, minAccuracy: 70 },
 ];
+const RHYTHM_FAIL_ZURE = 4;  // 入りの ずれが この 数 いじょうで ドロップ なし
+const RHYTHM_FAIL_CAP = 50;  // ドロップ なしの とき（おしすぎ・おしたりない・ずれ 4こ いじょう）の せいかくさの 上かぎり
 const RHYTHM_GRAY = '/img/Nmaru.png';
 
-// おしすぎ：音符（タイで つないだ 音は 1つ）より おおく おした
-function rhythmTooMany(run) {
-    return run.counts.presses > run.tl.targets.length;
+// おした 数と 音符の 数が ちがう：'many'（おおく おした）・'few'（すくなく おした）・null
+function rhythmPressMismatch(run) {
+    const presses = run.counts.presses;
+    const notes = run.tl.targets.length;
+    return presses > notes ? 'many' : presses < notes ? 'few' : null;
+}
+
+// 入りの ずれ：ぴったりで ない 入り（いいね・おせなかった）と 休符で おした ところの 数
+function rhythmZure(run) {
+    return run.tl.targets.filter(tg => tg.result !== 'perfect').length
+        + run.tl.rests.filter(r => r.missed).length;
+}
+
+// ドロップ なしに なる（せいかくさも 50% まで）
+function rhythmFailed(run) {
+    return !!rhythmPressMismatch(run) || rhythmZure(run) >= RHYTHM_FAIL_ZURE;
+}
+
+function rhythmGradeOf(zure, accuracy, failed = false) {
+    if (failed) return 'none';
+    const grade = RHYTHM_GRADES.find(g => zure <= g.maxZure && accuracy >= g.minAccuracy);
+    return grade ? grade.outcome : 'none';
 }
 
 function rhythmOutcome(run) {
-    const misses = problemState.levelMistakes;
-    const accuracy = rhythmAccuracy(run);
-    const grade = RHYTHM_GRADES.find(g => misses <= g.maxMisses && accuracy >= g.minAccuracy);
-    return grade ? grade.outcome : 'none';
+    return rhythmGradeOf(rhythmZure(run), rhythmAccuracy(run), rhythmFailed(run));
 }
 
 // せいかくさ（0〜100%）：がくふを どれだけ せいかくに えんそう できたか
@@ -1292,6 +1312,7 @@ function rhythmOutcome(run) {
 //   休符は てんに しない。休符で おした・休めなかった（まえの 音を のばしすぎた）ら 1こに つき わる 数が 1 ふえる
 //   音符より おおく おした ぶんも、1かいに つき わる 数が 1 ふえる
 //   ぜんぶ ぴったり・長さ OK・休符も 休めた ときだけ 100%
+//   おしすぎ・おしたりない・入りの ずれ 4こ いじょう は 50% まで（rhythmFailed）
 const RHYTHM_ENTRY_SCORE = { perfect: 1, good: 0.5, miss: 0 };
 const RHYTHM_LEN_SHARE = 0.5;
 
@@ -1312,9 +1333,8 @@ function rhythmAccuracy(run) {
     });
     total += tl.rests.filter(r => r.missed || r.invaded).length;
     total += Math.max(0, run.counts.presses - tl.targets.length);
-    if (!total) return 100;
-    if (score >= total - 1e-9) return 100;
-    return Math.min(99, Math.floor((score / total) * 100 + 1e-9));
+    const pct = !total || score >= total - 1e-9 ? 100 : Math.min(99, Math.floor((score / total) * 100 + 1e-9));
+    return rhythmFailed(run) ? Math.min(RHYTHM_FAIL_CAP, pct) : pct;
 }
 
 function rhythmFinish() {
@@ -1363,11 +1383,17 @@ function rhythmFinish() {
         // けっかの 画面は せいかくさ（%）を 大きく。こまかい かずは のせない（見ない ので）
         document.getElementById('clearTime').innerHTML = `<span class="rhythm-accuracy-label">せいかくさ</span> <span class="rhythm-accuracy">${run.accuracy}<small>%</small></span>`;
         // ひとこと：つぎに なにを すれば いいか（いちばん 大きい りゆう を 1つ）
-        const why = misses > 0 ? (misses === 1 ? 'おせなかった 音か、休符で おした ところが あったよ' : '入りの ミスが おおかったよ')
+        const zure = rhythmZure(run);
+        const mismatch = rhythmPressMismatch(run);
+        const restPressed = run.tl.rests.some(r => r.missed);
+        const why = mismatch === 'many' && restPressed ? `休符で おした ところが あったよ（音符 ${targets.length}こ・おした ${run.counts.presses}かい）`
+            : mismatch === 'many' ? `音符より おおく おしたよ（音符 ${targets.length}こ・おした ${run.counts.presses}かい）`
+            : mismatch === 'few' ? `音符より すくなく おしたよ（音符 ${targets.length}こ・おした ${run.counts.presses}かい）`
+            : zure >= RHYTHM_FAIL_ZURE ? `ずれた 入りが おおかったよ（${zure}こ）`
             : late > 0 ? '休符まで のばした ところが あったよ（オレンジの 休符）'
-            : rhythmTooMany(run) ? `音符より おおく おしたよ（音符 ${targets.length}こ・おした ${run.counts.presses}かい）`
+            : zure > 0 ? 'ぴったりで ない 入りが あったよ'
             : run.counts.short > 0 ? '音を もっと のばしてみよう'
-            : 'ずれた ところが あったよ';
+            : 'もうすこし ていねいに';
         const notes = {
             gold: 'すごい！ 金の ドロップ',
             normal: `あと すこし！ 90% で 金の ドロップ。${why}`,
