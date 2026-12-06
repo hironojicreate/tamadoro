@@ -1791,7 +1791,8 @@ async function answerAll(page) {
     await setBpm(page, 120);
     await page.click('.level-tab[data-group="quarter"]'); await page.waitForTimeout(100);
     await page.click('#level5'); await page.waitForTimeout(300);
-    ok((await page.$$('#rhythmLane .rh-band')).length === (await page.$$('#rhythmLane .rh-head')).length, '音符には 長さの 帯');
+    const bands = await page.evaluate(() => ({ bands: document.querySelectorAll('#rhythmLane .rh-band').length, first: rhythm.run.tl.targets.filter(t => t.bar === 0 && t.checkLen).length, all: rhythm.run.tl.targets.length }));
+    ok(bands.bands === bands.first && bands.first > 0 && bands.first < bands.all, `ゲージは はじめの 1しょうせつ だけ（${JSON.stringify(bands)}）`);
     await page.click('#rhythmStart'); await page.waitForTimeout(200);
     const r = await page.evaluate(() => {
       const run = rhythm.run, off = rhythmOffset();
@@ -1943,7 +1944,7 @@ async function answerAll(page) {
     await page.click('.level-tab[data-group="beat"]'); await page.waitForTimeout(100);
     ok(await page.isVisible('#level2') && !(await page.isVisible('#level3')) && await page.$$eval('#lock2 .level-stamp', l => l.length === 3 && l.every(x => !x.classList.contains('on'))), 'レベル選びに はやさの スタンプ（まだ ない）');
     await page.click('#level2'); await page.waitForTimeout(300);
-    const chips = () => page.$$eval('#rhythmTempos .rhythm-tempo', l => l.map(b => `${b.dataset.bpm}${b.classList.contains('on') ? '*' : ''}${b.disabled ? 'x' : ''}${b.querySelector('.rhythm-stamp').textContent}`).join(' '));
+    const chips = () => page.$$eval('#rhythmTempos .rhythm-tempo', l => l.map(b => `${b.dataset.bpm}${b.classList.contains('on') ? '*' : ''}${b.disabled ? 'x' : ''}${(b.querySelector('.rhythm-stamp') || { textContent: '' }).textContent}`).join(' '));
     ok(await chips() === '240* 180x 360x', `さいしょは ♩=80（3ばい）だけ（${await chips()}）`);
     const play = async () => {
       await page.click('#rhythmStart'); await page.waitForTimeout(100);
@@ -1971,9 +1972,14 @@ async function answerAll(page) {
       bpms.add(await page.evaluate(() => rhythm.run.bpm));
       await page.click('#rhythmScreen .returnButton'); await page.waitForTimeout(150);
     }
-    ok(bpms.size >= 2, `そのあとは はやさが ランダム（${[...bpms].join(',')}）`);
+    ok(bpms.size >= 2, `そのあとは さいしょ おまかせ（ランダム。${[...bpms].join(',')}）`);
     await page.click('#level2'); await page.waitForTimeout(300);
-    ok(await page.$$eval('#rhythmTempos .rhythm-tempo', l => l.every(b => b.disabled)) && (await page.textContent('#rhythmTempos')).includes('ランダム'), 'ランダムの ときは えらばない');
+    const coins0 = await page.$$eval('.reward-coin', l => l.length);
+    ok(await chips() === 'random* 240✓ 180✓ 360✓', `おまかせ と、じぶんで えらぶ はやさ（${await chips()}）`);
+    await page.click('#rhythmTempos [data-bpm="180"]'); await page.waitForTimeout(200);
+    await page.click('#rhythmTempos [data-bpm="360"]'); await page.waitForTimeout(200);
+    ok(await page.evaluate(() => rhythm.run.bpm) === 360 && await chips() === 'random 240✓ 180✓ 360*✓', `じぶんで えらべる（${await chips()}）`);
+    ok(await page.$$eval('.reward-coin', l => l.length) === coins0, `はやさを かえても 右上の ドロップは ふえない（${coins0}）`);
     // 4ぶおんぷは「ふつう」「はやい」。つぎは ドロップ 3こで ひらく（スタンプでは ない）
     await page.evaluate(() => { localStorage.setItem('rhythm_coins_4', JSON.stringify([1, 2, 3].map(() => ({ image: '/img/Mmaru.png' })))); });
     await page.click('#rhythmScreen .returnButton'); await page.waitForTimeout(200);

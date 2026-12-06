@@ -70,6 +70,7 @@ const RHYTHM_BARLINE_GAP = 24; // しょうせつの せんは 1拍めの 音符
 // 長さの ゲージ：長さの はんぶん おすと 75%（ここまでで 長さ OK）、75% おすと 100%（いっぱい ＝ 長さ ぴったり）
 //   ゲージが RHYTHM_PASS に とどかない うちに はなすと「もう少し！」。目安の せんは 出さない（ねらわせない）
 const RHYTHM_PASS = 0.75;
+const RHYTHM_GAUGE_BARS = 1; // ゲージを 見せる しょうせつの 数（はじめから。null で ぜんぶ）。見せなくても 長さは はかる
 const RHYTHM_SYL_KEY = 'tamadoro.rhythm.syllables'; // よみがな：first2（はじめの 2しょうせつ）・all・none
 
 function rhythmGauge(tg, p) {
@@ -122,18 +123,19 @@ function rhythmTempoOpen(level, bpm) {
     return bpm === def.tempos[0] || rhythmStamps(level).includes(def.tempos[0]);
 }
 
-// ぜんぶ スタンプを もらった はくの レベルは、はやさが ランダム
+// ぜんぶ スタンプを もらった はくの レベルは「おまかせ」（はやさが ランダム）も えらべる。さいしょは おまかせ
 function rhythmTempoRandom(level) {
     return !!MODES.rhythm.levels[level - 1].stampUnlock && rhythmStampsComplete(level);
 }
 
-// こんどの はやさ：ランダム → えらんだ はやさ → まだ スタンプの ない はやさ → きほん
+// こんどの はやさ：えらんだ はやさ → おまかせ（ランダム）→ まだ スタンプの ない はやさ → きほん
+//   rhythm.tempoChoice[level] は はやさ（数）か 'random'（おまかせ）
 function rhythmPickTempo(level) {
     const def = MODES.rhythm.levels[level - 1];
     if (!def.tempos) return def.bpm;
-    if (rhythmTempoRandom(level)) return rhythmPick(def.tempos);
     const choice = rhythm.tempoChoice[level];
-    if (choice && rhythmTempoOpen(level, choice)) return choice;
+    if (typeof choice === 'number' && rhythmTempoOpen(level, choice)) return choice;
+    if (rhythmTempoRandom(level)) return rhythmPick(def.tempos);
     const got = rhythmStamps(level);
     return def.tempos.find(bpm => !got.includes(bpm) && rhythmTempoOpen(level, bpm)) || def.tempos[0];
 }
@@ -445,7 +447,7 @@ function rhythmScoreSVG(def, tl, ppt) {
 
     // 長さの ゲージ（おしている あいだ うまっていく。75% で OK、いっぱいで ぴったり）
     tl.targets.forEach((tg, n) => {
-        if (!tg.checkLen) return;
+        if (!tg.checkLen || (RHYTHM_GAUGE_BARS !== null && tg.bar >= RHYTHM_GAUGE_BARS)) return;
         const x1 = X(tg.tick) - 4;
         const w = Math.max(8, X(tg.tick + tg.ticks) - X(tg.tick) - 6);
         parts.push(`<rect class="rh-band" x="${x1}" y="102" width="${w}" height="9" rx="4.5"/>`);
@@ -548,6 +550,7 @@ function rhythmStartLevel(level) {
     const base = rhythmLevelDef();
     const bpm = rhythmPickTempo(level);
     const def = base.tempos ? { ...base, bpm } : base; // えらんだ はやさで
+    clearCoinsOnDOM(); // はやさを かえて やりなおす ときも、右上の ドロップを 2じゅうに しない
     restoreCoins(level);
 
     const bars = rhythmMakeBars(def);
@@ -595,28 +598,36 @@ function rhythmShowTempos() {
     box.classList.toggle('none', !def.tempos);
     if (!def.tempos) return;
     const random = rhythmTempoRandom(level);
+    const choice = rhythm.tempoChoice[level];
     const got = rhythmStamps(level);
     const label = document.createElement('span');
     label.className = 'rhythm-tempos-label';
-    label.textContent = random ? 'はやさ（ランダム）' : 'はやさ';
+    label.textContent = 'はやさ';
     box.appendChild(label);
-    def.tempos.forEach(bpm => {
+    const add = (value, html, on, disabled) => {
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'rhythm-tempo';
-        button.dataset.bpm = bpm;
-        const open = rhythmTempoOpen(level, bpm);
-        button.classList.toggle('on', bpm === run.bpm);
-        button.classList.toggle('stamped', got.includes(bpm));
-        button.disabled = random || !open;
-        button.innerHTML = `${open ? '' : '🔒 '}${rhythmTempoName(def, bpm)}<span class="rhythm-stamp">${got.includes(bpm) ? '✓' : ''}</span>`;
+        button.dataset.bpm = value;
+        button.classList.toggle('on', on);
+        button.disabled = disabled;
+        button.innerHTML = html;
         button.addEventListener('click', () => {
-            rhythm.tempoChoice[level] = bpm;
+            rhythm.tempoChoice[level] = value === 'random' ? 'random' : Number(value);
             button.blur(); // スペースキーで また おされないように（スペースは「おす」）
             rhythmStartLevel(level);
         });
         box.appendChild(button);
+    };
+    // ぜんぶ スタンプを もらったら「おまかせ」（ランダム）も。さいしょは おまかせ
+    const auto = random && typeof choice !== 'number';
+    if (random) add('random', 'おまかせ', auto, false);
+    def.tempos.forEach(bpm => {
+        const open = rhythmTempoOpen(level, bpm);
+        const stamp = `<span class="rhythm-stamp">${got.includes(bpm) ? '✓' : ''}</span>`;
+        add(bpm, `${open ? '' : '🔒 '}${rhythmTempoName(def, bpm)}${stamp}`, !auto && bpm === run.bpm, !open);
     });
+    if (auto) box.querySelectorAll('.rhythm-tempo').forEach(b => b.classList.toggle('now', Number(b.dataset.bpm) === run.bpm));
 }
 
 // よみがなの 出しかた（右上の きりかえ。おぼえておく）
@@ -922,13 +933,13 @@ function rhythmCheck(now) {
 // ゲージを うめる（now は スタートからの びょう）
 function rhythmFillNote(tg, now) {
     const run = rhythm.run;
-    const fill = document.querySelector(`#rhythmLane .rh-fill[data-f="${run.tl.targets.indexOf(tg)}"]`);
-    if (!fill) return;
     const g = rhythmGauge(tg, (now - tg.t) / (tg.end - tg.t));
+    if (g >= 1 - 1e-9) tg.full = true;
+    const fill = document.querySelector(`#rhythmLane .rh-fill[data-f="${run.tl.targets.indexOf(tg)}"]`);
+    if (!fill) return; // ゲージを 見せない しょうせつ（RHYTHM_GAUGE_BARS）
     fill.setAttribute('width', Math.max(0, g * Number(fill.dataset.w)));
     fill.classList.toggle('pass', g >= RHYTHM_PASS - 1e-9);
     fill.classList.toggle('full', g >= 1 - 1e-9);
-    if (g >= 1 - 1e-9) tg.full = true;
 }
 
 function rhythmAddMistake(bar, what) {
@@ -1031,7 +1042,10 @@ function rhythmGiveStamp(level, bpm) {
     if (got.includes(bpm)) return '';
     rhythmSetStamps(level, [...got, bpm]);
     const name = rhythmTempoName(def, bpm);
-    if (rhythmStampsComplete(level) && def.stampUnlock) return `${name} の スタンプ！ ${def.done || ''} つぎの レベルが ひらいたよ`;
+    if (rhythmStampsComplete(level) && def.stampUnlock) {
+        delete rhythm.tempoChoice[level]; // そろったら おまかせ（ランダム）から
+        return `${name} の スタンプ！ ${def.done || ''} つぎの レベルが ひらいたよ`;
+    }
     if (bpm === def.tempos[0]) {
         const others = def.tempos.slice(1).map(b => rhythmTempoName(def, b)).join('・');
         return `${name} の スタンプ！ ${others} にも ちょうせん できるよ`;

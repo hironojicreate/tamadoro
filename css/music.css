@@ -1783,6 +1783,7 @@ html[data-mode="rhythm"] .reward-coin {
 }
 
 .rhythm-tempo.on { color: #fff; background: #e67e22; border-color: #e67e22; }
+.rhythm-tempo.now { border-color: #e67e22; } /* おまかせで こんど えらばれた はやさ */
 .rhythm-tempo:disabled { cursor: default; }
 .rhythm-tempo:disabled:not(.on) { opacity: 0.55; }
 
