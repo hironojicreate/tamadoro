@@ -274,6 +274,45 @@ html[data-mode="rhythm"] .select-level-buttons button {
     color: #7b241c;
 }
 
+/* まとまりの タブ（js/level-select.js の renderLevelTabs。モードに groups が あるとき） */
+.select-level-buttons.has-tabs {
+    top: 21%;
+    align-content: start;
+}
+
+.level-tabs {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+    margin-bottom: 4px;
+}
+
+.select-level-buttons .level-tabs .level-tab {
+    width: auto;
+    height: auto;
+    padding: 5px 11px;
+    border-radius: 16px;
+    border: 2px solid #c0392b;
+    background: #fff;
+    color: #7b241c;
+    font-size: 16px;
+    box-shadow: none;
+}
+
+.select-level-buttons .level-tabs .level-tab:hover { transform: none; box-shadow: none; }
+.select-level-buttons .level-tabs .level-tab.on { background: #c0392b; color: #fff; }
+.select-level-buttons .level-tabs .level-tab.locked { opacity: 0.4; cursor: default; }
+
+/* スマホの はば：2れつ（ボタンの 文字が たてに おりかえさない ように） */
+@media (max-width: 600px) {
+    html[data-mode="rhythm"] .select-level-buttons { grid-template-columns: repeat(2, 1fr); }
+    html[data-mode="rhythm"] .select-level-buttons button { width: 40vw; padding: 6px 8px; font-size: 16px; }
+    html[data-mode="rhythm"] .select-level-buttons .level-tabs .level-tab { width: auto; font-size: 13px; padding: 4px 9px; }
+    html[data-mode="rhythm"] .select-level-buttons .comment { font-size: 13px; }
+}
+
 html[data-mode="notes"] .select-level-buttons button,
 html[data-mode="notesBass"] .select-level-buttons button {
     background-color: #dff3ff;
@@ -1545,6 +1584,36 @@ html[data-mode="rhythm"] .reward-coin {
     fill: #c0392b;
 }
 .rh-syllable.rest { fill: #95a5a6; }
+.rh-tick.accent { fill: #c0392b; }
+.rh-dot { fill: #2d3436; }
+.rh-flag { fill: none; stroke: #2d3436; stroke-width: 3.5; stroke-linecap: round; }
+.rh-rest-fill { fill: #2d3436; }
+.rh-tie { fill: none; stroke: #2d3436; stroke-width: 3; stroke-linecap: round; }
+.rh-tuplet, .rh-meter, .rh-tempo {
+    font-family: 'M PLUS Rounded 1c', sans-serif;
+    font-weight: 900;
+    fill: #2d3436;
+}
+.rh-tuplet { font-size: 18px; }
+.rh-meter { font-size: 28px; fill: #7b241c; }
+.rh-tempo { font-size: 20px; fill: #b9770e; }
+
+/* ★（拍。おした しゅんかんだけ） */
+.rh-star { fill: #f9ca24; stroke: #b9770e; stroke-width: 2.5; stroke-linejoin: round; }
+.rh-note.perfect .rh-star { fill: #2ecc71; stroke: #1e8449; }
+.rh-note.good .rh-star { fill: #74b9ff; stroke: #2e86de; }
+.rh-note.miss .rh-star { fill: #ff7675; stroke: #c0392b; }
+.rh-hide { opacity: 0.12; }
+.rh-silent { fill: rgba(162, 155, 254, 0.18); stroke: rgba(108, 92, 231, 0.5); stroke-width: 2; stroke-dasharray: 8 6; }
+.rh-silent-text { font-family: 'M PLUS Rounded 1c', sans-serif; font-weight: 900; font-size: 20px; fill: #6c5ce7; }
+
+/* 長さの 帯（おしている あいだ うまる） */
+.rh-band { fill: rgba(224, 176, 122, 0.35); }
+.rh-fill { fill: #f39c12; }
+
+/* うしろで 鳴る リズム（つられない） */
+.rh-ghost { fill: #b2bec3; }
+.rh-ghost-syl { font-family: 'M PLUS Rounded 1c', sans-serif; font-weight: 900; font-size: 16px; fill: #b2bec3; }
 
 /* はんてい */
 .rh-note.perfect .rh-head { fill: #27ae60; }
@@ -1557,6 +1626,9 @@ html[data-mode="rhythm"] .reward-coin {
 .rh-note.hollow.good { color: #2e86de; }
 .rh-note.miss .rh-head { fill: #ff7675; }
 .rh-note.miss .rh-stem { stroke: #ff7675; }
+/* もう少し！（はやく はなした）・おしい！（休符まで おした）：ミスでは ない ので オレンジの わく */
+.rh-note.short .rh-head,
+.rh-note.late .rh-head { stroke: #e67e22; stroke-width: 4; }
 
 /* たたく せん（ここに 来たら たたく） */
 #rhythmScreen .rhythm-hitline {
@@ -1601,6 +1673,8 @@ html[data-mode="rhythm"] .reward-coin {
 .rhythm-popup.perfect { color: #27ae60; }
 .rhythm-popup.good { color: #2e86de; }
 .rhythm-popup.miss { color: #e74c3c; }
+.rhythm-popup.short,
+.rhythm-popup.late { color: #e67e22; }
 
 .rhythm-popup.show {
     animation: rhythm-popup 0.6s ease forwards;
@@ -1686,6 +1760,13 @@ html[data-mode="rhythm"] .reward-coin {
 
 #rhythmScreen .rhythm-pad.hit {
     animation: rhythm-pad 0.15s ease;
+}
+
+/* おしている あいだは へこんだ まま（音符の 長さ） */
+#rhythmScreen .rhythm-pad.down {
+    background: radial-gradient(circle at 40% 35%, #fff3d6 0%, #ffd27a 55%, #f39c12 100%);
+    box-shadow: 0 2px 0 #b9770e, 0 4px 8px rgba(0, 0, 0, 0.25);
+    transform: translateX(-50%) translateY(6px);
 }
 
 @keyframes rhythm-pad {

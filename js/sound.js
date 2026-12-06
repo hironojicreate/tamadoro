@@ -9,6 +9,7 @@
 //   TamaSound.loadSE(url)       効果音（mp3 など）を読みこむ → TamaSound.playSE(読みこんだもの)
 //   TamaSound.musicSession(on)  iPhone のマナーモードでも 音が出るようにする（おんがくの画面だけ）
 //   TamaSound.click・drum・heardTime  リズムの メトロノーム・たいこ・タップの 時刻（音の時計で）
+//   TamaSound.toneStart・tone   リズムの のびる 音（おしている あいだ・おてほん）
 //   TamaSound.applause()        拍手（マスタークラスの えんそうの おわり）
 
 const TamaSound = {
@@ -422,6 +423,62 @@ const TamaSound = {
         amp.connect(bus || this.master);
         osc.start(t);
         osc.stop(t + 0.5);
+    },
+
+    // リズムの のびる 音（おしている あいだ 鳴る。おてほんは when・seconds で 予約）
+    //   toneStart() は 返り値の release() で 止める。tone(when, seconds) は 音の時計の when から seconds びょう
+    toneStart(midi = 67, { gain = 0.3, bus = null } = {}) {
+        const ctx = this.live();
+        if (!ctx) return { release() {} };
+        const voice = this.toneVoice(ctx, midi, ctx.currentTime, gain, bus);
+        let released = false;
+        return {
+            release() {
+                if (released) return;
+                released = true;
+                voice.stop(ctx.currentTime);
+            },
+        };
+    },
+
+    tone(when, seconds, bus = null, midi = 67, gain = 0.3) {
+        const ctx = this.live();
+        if (!ctx) return;
+        this.toneVoice(ctx, midi, when, gain, bus).stop(when + Math.max(0.05, seconds));
+    },
+
+    // 三角波＋すこしの 矩形波（木の 笛のような、長さが よく わかる 音）
+    toneVoice(ctx, midi, t, gain, bus) {
+        const freq = this.frequency(midi);
+        const amp = ctx.createGain();
+        amp.gain.setValueAtTime(0.0001, t);
+        amp.gain.linearRampToValueAtTime(gain, t + 0.008);
+        amp.gain.setTargetAtTime(gain * 0.7, t + 0.01, 0.08);
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.value = freq * 6;
+        const oscs = [['triangle', 1], ['square', 0.12]].map(([type, level]) => {
+            const osc = ctx.createOscillator();
+            osc.type = type;
+            osc.frequency.value = freq;
+            const g = ctx.createGain();
+            g.gain.value = level;
+            osc.connect(g);
+            g.connect(filter);
+            osc.start(t);
+            return osc;
+        });
+        filter.connect(amp);
+        amp.connect(bus || this.master);
+        return {
+            stop(at) {
+                const end = Math.max(at, t + 0.02);
+                if (amp.gain.cancelAndHoldAtTime) amp.gain.cancelAndHoldAtTime(end);
+                else amp.gain.cancelScheduledValues(end);
+                amp.gain.setTargetAtTime(0.0001, end, 0.025);
+                oscs.forEach(osc => osc.stop(end + 0.2));
+            },
+        };
     },
 
     // 拍手（パチパチパチ…）。when 秒あとから、seconds 秒。かえすのは 鳴っている 長さ（秒）
