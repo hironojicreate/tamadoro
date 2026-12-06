@@ -420,7 +420,7 @@
 
         <footer>
             <p>&copy; 2024-2026 Rela All rights reserved.
-                <span id="version">Ver.6.3.94</span>
+                <span id="version">Ver.6.3.95</span>
             </p>
         </footer>
     </div>
@@ -1552,6 +1552,14 @@
         <div id="rhythmInfo" class="remaining-problems"></div>
         <button class="returnButton" onclick="returnMenu()">はじめにもどる</button>
         <h1 class="page-title"></h1>
+
+        <!-- よみがな（ター・タン・ウン…）の 出しかた。はじめの 2しょうせつ・ぜんぶ・なし（★の レベルでは かくす） -->
+        <div id="rhythmSylToggle" class="rhythm-syl-toggle" role="group" aria-label="よみがな">
+            <span>よみがな</span>
+            <button type="button" data-syl="first2">はじめ</button>
+            <button type="button" data-syl="all">ぜんぶ</button>
+            <button type="button" data-syl="none">なし</button>
+        </div>
 
         <!-- 流れる がくふ（音符が 右から 左の ピンクの せんへ） -->
         <div class="rhythm-stage">

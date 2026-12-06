@@ -1542,7 +1542,7 @@ html[data-mode="rhythm"] .reward-coin {
     top: 12vh;
     left: 0;
     right: 0;
-    height: 190px;
+    height: 216px;
     background: linear-gradient(180deg, #fff8e7 0%, #fff1d6 100%);
     border-top: 4px solid #ffcf8a;
     border-bottom: 4px solid #ffcf8a;
@@ -1566,15 +1566,15 @@ html[data-mode="rhythm"] .reward-coin {
 .rh-tick { fill: #e0b07a; }
 .rh-barline { stroke: #b9770e; stroke-width: 3; }
 .rh-barline.end { stroke-width: 6; }
+.rh-barline.count { stroke: #e0b07a; }
 .rh-count {
     font-family: 'M PLUS Rounded 1c', sans-serif;
     font-weight: 900;
     font-size: 40px;
     fill: #e0b07a;
 }
-.rh-head { fill: #2d3436; }
-.rh-note.hollow .rh-head { fill: #fff; stroke: #2d3436; stroke-width: 3.5; }
-.rh-stem { stroke: #2d3436; stroke-width: 3; }
+.rh-note.hollow .rh-head { stroke-width: 3.5; }
+.rh-stem { stroke-width: 3; }
 .rh-beam { fill: #2d3436; }
 .rh-rest { fill: none; stroke: #2d3436; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; }
 .rh-syllable {
@@ -1585,8 +1585,7 @@ html[data-mode="rhythm"] .reward-coin {
 }
 .rh-syllable.rest { fill: #95a5a6; }
 .rh-tick.accent { fill: #c0392b; }
-.rh-dot { fill: #2d3436; }
-.rh-flag { fill: none; stroke: #2d3436; stroke-width: 3.5; stroke-linecap: round; }
+.rh-flag { fill: none; stroke-width: 3.5; stroke-linecap: round; }
 .rh-rest-fill { fill: #2d3436; }
 .rh-tie { fill: none; stroke: #2d3436; stroke-width: 3; stroke-linecap: round; }
 .rh-tuplet, .rh-meter, .rh-tempo {
@@ -1596,39 +1595,45 @@ html[data-mode="rhythm"] .reward-coin {
 }
 .rh-tuplet { font-size: 18px; }
 .rh-meter { font-size: 28px; fill: #7b241c; }
-.rh-tempo { font-size: 20px; fill: #b9770e; }
+.rh-tempo { font-size: 18px; fill: #b9770e; }
 
-/* ★（拍。おした しゅんかんだけ） */
-.rh-star { fill: #f9ca24; stroke: #b9770e; stroke-width: 2.5; stroke-linejoin: round; }
-.rh-note.perfect .rh-star { fill: #2ecc71; stroke: #1e8449; }
-.rh-note.good .rh-star { fill: #74b9ff; stroke: #2e86de; }
-.rh-note.miss .rh-star { fill: #ff7675; stroke: #c0392b; }
+/* ★（拍。おした しゅんかんだけ）。ぴったり 金・いいね みどり・ミス はいいろ */
+.rh-star { fill: #fffaf0; stroke: #b9770e; stroke-width: 2.5; stroke-linejoin: round; }
+.rh-note.perfect .rh-star { fill: #ffd32a; stroke: #c49000; }
+.rh-note.good .rh-star { fill: #7bed9f; stroke: #20a35a; }
+.rh-note.miss .rh-star { fill: #dfe6e9; stroke: #95a5a6; }
 .rh-hide { opacity: 0.12; }
 .rh-silent { fill: rgba(162, 155, 254, 0.18); stroke: rgba(108, 92, 231, 0.5); stroke-width: 2; stroke-dasharray: 8 6; }
 .rh-silent-text { font-family: 'M PLUS Rounded 1c', sans-serif; font-weight: 900; font-size: 20px; fill: #6c5ce7; }
 
-/* 長さの 帯（おしている あいだ うまる） */
-.rh-band { fill: rgba(224, 176, 122, 0.35); }
-.rh-fill { fill: #f39c12; }
+/* 長さの ゲージ（おしている あいだ うまる。75% の せんを こえたら こい 色） */
+.rh-band { fill: rgba(224, 176, 122, 0.3); }
+.rh-fill { fill: #f8c471; }
+.rh-fill.pass { fill: #f39c12; }
+.rh-pass { stroke: rgba(185, 119, 14, 0.55); stroke-width: 2; stroke-linecap: round; }
+
+/* よみがな：はじめの 2しょうせつ だけ・なし */
+.rhythm-lane.syl-first2 .rh-kana.rh-later,
+.rhythm-lane.syl-none .rh-kana { display: none; }
 
 /* うしろで 鳴る リズム（つられない） */
 .rh-ghost { fill: #b2bec3; }
 .rh-ghost-syl { font-family: 'M PLUS Rounded 1c', sans-serif; font-weight: 900; font-size: 16px; fill: #b2bec3; }
 
-/* はんてい */
-.rh-note.perfect .rh-head { fill: #27ae60; }
-.rh-note.perfect .rh-stem { stroke: #27ae60; }
-.rh-note.good .rh-head { fill: #2e86de; }
-.rh-note.good .rh-stem { stroke: #2e86de; }
-.rh-note.hollow.perfect .rh-head,
-.rh-note.hollow.good .rh-head { fill: #fff; stroke: currentColor; }
-.rh-note.hollow.perfect { color: #27ae60; }
-.rh-note.hollow.good { color: #2e86de; }
-.rh-note.miss .rh-head { fill: #ff7675; }
-.rh-note.miss .rh-stem { stroke: #ff7675; }
-/* もう少し！（はやく はなした）・おしい！（休符まで おした）：ミスでは ない ので オレンジの わく */
-.rh-note.short .rh-head,
-.rh-note.late .rh-head { stroke: #e67e22; stroke-width: 4; }
+/* はんていは 色で：ぴったり 金・いいね みどり・もう少し！／おしい！ オレンジ・ミス はいいろ・休符で おした 赤 */
+.rh-note { color: #2d3436; }
+.rh-note.perfect { color: #e1a500; }
+.rh-note.good { color: #20a35a; }
+.rh-note.miss { color: #b2bec3; }
+.rh-note.short,
+.rh-note.late { color: #e67e22; }
+.rh-head { fill: currentColor; }
+.rh-stem { stroke: currentColor; }
+.rh-dot { fill: currentColor; }
+.rh-flag { stroke: currentColor; }
+.rh-note.hollow .rh-head { fill: #fff; stroke: currentColor; }
+.rh-restmark.miss .rh-rest { stroke: #e74c3c; }
+.rh-restmark.miss .rh-rest-fill { fill: #e74c3c; }
 
 /* たたく せん（ここに 来たら たたく） */
 #rhythmScreen .rhythm-hitline {
@@ -1656,46 +1661,89 @@ html[data-mode="rhythm"] .reward-coin {
     pointer-events: none;
 }
 
-/* ぴったり！・いいね・ミス */
+/* はんていの 色：たたく せんが 光る */
+#rhythmScreen .rhythm-hitline.flash { animation: rhythm-flash 0.35s ease-out; }
+#rhythmScreen .rhythm-hitline[data-kind="perfect"] { --flash: #ffd32a; }
+#rhythmScreen .rhythm-hitline[data-kind="good"] { --flash: #2ecc71; }
+#rhythmScreen .rhythm-hitline[data-kind="short"],
+#rhythmScreen .rhythm-hitline[data-kind="late"] { --flash: #e67e22; }
+#rhythmScreen .rhythm-hitline[data-kind="miss"] { --flash: #95a5a6; }
+#rhythmScreen .rhythm-hitline[data-kind="tap"] { --flash: #74b9ff; }
+
+@keyframes rhythm-flash {
+    0% { background: var(--flash); box-shadow: 0 0 26px 10px var(--flash); }
+    100% { background: rgba(232, 67, 147, 0.75); box-shadow: 0 0 12px rgba(232, 67, 147, 0.6); }
+}
+
+/* ぴったり：キラッと ★ */
 .rhythm-popup {
     position: absolute;
-    top: 6px;
+    top: 50%;
     left: 25%;
-    transform: translateX(-50%);
-    font-family: 'M PLUS Rounded 1c', sans-serif;
-    font-weight: 900;
-    font-size: 24px;
-    white-space: nowrap;
+    transform: translate(-50%, -50%);
+    font-size: 64px;
+    line-height: 1;
+    color: #ffd32a;
+    -webkit-text-stroke: 2px #c49000;
+    text-shadow: 0 0 14px rgba(255, 211, 42, 0.9), 0 0 30px rgba(255, 255, 255, 0.9);
     opacity: 0;
     pointer-events: none;
 }
 
-.rhythm-popup.perfect { color: #27ae60; }
-.rhythm-popup.good { color: #2e86de; }
-.rhythm-popup.miss { color: #e74c3c; }
-.rhythm-popup.short,
-.rhythm-popup.late { color: #e67e22; }
-
 .rhythm-popup.show {
-    animation: rhythm-popup 0.6s ease forwards;
+    animation: rhythm-sparkle 0.45s ease-out forwards;
 }
 
-@keyframes rhythm-popup {
-    0% { opacity: 0; transform: translate(-50%, 8px) scale(0.8); }
-    20% { opacity: 1; transform: translate(-50%, 0) scale(1.1); }
-    100% { opacity: 0; transform: translate(-50%, -10px) scale(1); }
+@keyframes rhythm-sparkle {
+    0% { opacity: 0; transform: translate(-50%, -50%) scale(0.3) rotate(-30deg); }
+    35% { opacity: 1; transform: translate(-50%, -50%) scale(1.25) rotate(10deg); }
+    100% { opacity: 0; transform: translate(-50%, -80%) scale(0.9) rotate(30deg); }
+}
+
+/* よみがなの きりかえ（がくふの 右下。画面の 右上は ドロップが ならぶ ので） */
+#rhythmScreen .rhythm-syl-toggle {
+    position: absolute;
+    top: calc(12vh + 226px);
+    right: 12px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-family: 'M PLUS Rounded 1c', sans-serif;
+    font-weight: 900;
+    font-size: 15px;
+    color: #7b241c;
+    white-space: nowrap;
+    z-index: 4;
+}
+
+#rhythmScreen .rhythm-syl-toggle button {
+    padding: 3px 10px;
+    font-family: inherit;
+    font-weight: 900;
+    font-size: 15px;
+    color: #7b241c;
+    background: #fff8e7;
+    border: 2px solid #ffcf8a;
+    border-radius: 999px;
+    cursor: pointer;
+}
+
+#rhythmScreen .rhythm-syl-toggle button.on {
+    color: #fff;
+    background: #e67e22;
+    border-color: #e67e22;
 }
 
 #rhythmScreen .rhythm-message {
     position: absolute;
-    top: calc(12vh + 200px);
+    top: calc(12vh + 226px);
     left: 0;
     right: 0;
 }
 
 #rhythmScreen .rhythm-hint {
     position: absolute;
-    top: calc(12vh + 236px);
+    top: calc(12vh + 262px);
     left: 0;
     right: 0;
 }
@@ -1703,7 +1751,7 @@ html[data-mode="rhythm"] .reward-coin {
 /* おてほん・スタート */
 #rhythmScreen .rhythm-start-buttons {
     position: absolute;
-    top: calc(12vh + 270px);
+    top: calc(12vh + 296px);
     left: 0;
     right: 0;
     display: flex;
@@ -1726,6 +1774,11 @@ html[data-mode="rhythm"] .reward-coin {
 }
 
 .rhythm-button { white-space: nowrap; }
+
+@media (max-width: 900px) {
+    /* せまい 画面では メッセージの 行と かさならないよう、ボタンの 下へ */
+    #rhythmScreen .rhythm-syl-toggle { top: calc(12vh + 352px); right: 50%; transform: translateX(50%); }
+}
 
 @media (max-width: 600px) {
     .rhythm-button { padding: 8px 16px; font-size: 18px; }

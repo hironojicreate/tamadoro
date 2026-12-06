@@ -8,7 +8,7 @@
 //   TamaSound.chord(name)       正解したときの、小さな ばんそう（C・F・G・G7）
 //   TamaSound.loadSE(url)       効果音（mp3 など）を読みこむ → TamaSound.playSE(読みこんだもの)
 //   TamaSound.musicSession(on)  iPhone のマナーモードでも 音が出るようにする（おんがくの画面だけ）
-//   TamaSound.click・drum・heardTime  リズムの メトロノーム・たいこ・タップの 時刻（音の時計で）
+//   TamaSound.click・drum・heardTime  リズムの メトロノーム（ピッ）・たいこ・タップの 時刻（音の時計で）
 //   TamaSound.toneStart・tone   リズムの のびる 音（おしている あいだ・おてほん）
 //   TamaSound.applause()        拍手（マスタークラスの えんそうの おわり）
 
@@ -389,21 +389,41 @@ const TamaSound = {
         return gain;
     },
 
-    // メトロノームの カチッ（accent：1拍め は 高く）。when は 音の時計の 時刻
-    click(when, accent = false, bus = null) {
+    // メトロノームの ピッ。when は 音の時計の 時刻
+    //   kind：false・'beat' ふつう、true 高い（けんばんの カウントの 1拍め）
+    //   'strong' 1拍めの アクセント（高い ピッ ＋ ひくい ドン。ひょうしの レベル）、'sub' 8ぶの うら（小さく）
+    click(when, kind = false, bus = null) {
         const ctx = this.live();
         if (!ctx) return;
+        const out = bus || this.master;
+        const { freq, gain } = kind === 'strong' ? { freq: 1760, gain: 0.26 }
+            : kind === true ? { freq: 1760, gain: 0.22 }
+            : kind === 'sub' ? { freq: 1568, gain: 0.05 }
+            : { freq: 1175, gain: 0.13 };
         const osc = ctx.createOscillator();
         osc.type = 'square';
-        osc.frequency.value = accent ? 1760 : 1175;
+        osc.frequency.value = freq;
         const amp = ctx.createGain();
         amp.gain.setValueAtTime(0.0001, when);
-        amp.gain.linearRampToValueAtTime(accent ? 0.22 : 0.13, when + 0.002);
-        amp.gain.setTargetAtTime(0.0001, when + 0.004, 0.018);
+        amp.gain.linearRampToValueAtTime(gain, when + 0.002);
+        amp.gain.setTargetAtTime(0.0001, when + 0.004, kind === 'sub' ? 0.012 : 0.018);
         osc.connect(amp);
-        amp.connect(bus || this.master);
+        amp.connect(out);
         osc.start(when);
         osc.stop(when + 0.12);
+        if (kind !== 'strong') return;
+        const low = ctx.createOscillator();
+        low.type = 'triangle';
+        low.frequency.setValueAtTime(330, when);
+        low.frequency.exponentialRampToValueAtTime(140, when + 0.08);
+        const lowAmp = ctx.createGain();
+        lowAmp.gain.setValueAtTime(0.0001, when);
+        lowAmp.gain.linearRampToValueAtTime(0.45, when + 0.003);
+        lowAmp.gain.setTargetAtTime(0.0001, when + 0.01, 0.04);
+        low.connect(lowAmp);
+        lowAmp.connect(out);
+        low.start(when);
+        low.stop(when + 0.3);
     },
 
     // たいこの ポン（タップしたとき・おてほん）
