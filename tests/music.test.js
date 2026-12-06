@@ -1831,8 +1831,7 @@ async function answerAll(page) {
     ok(/休符で おした/.test(await page.textContent('#bestTime')), `ことば（${await page.textContent('#bestTime')}）`);
     const d = await page.evaluate(() => JSON.parse(localStorage.getItem('rhythm_coins_5')));
     const out23 = await page.evaluate(() => rhythm.run.outcome);
-    ok((out23 === 'gray' && acc23 >= 70 && d.length === 4 && d[3].image === '/img/Nmaru.png') || (out23 === 'none' && acc23 < 70 && d.length === 3),
-      `入りの ミス 1こ：70% いじょうは はいいろ、ないと なし（${out23}・${acc23}%・${d.length}）`);
+    ok(out23 === 'none' && acc23 <= 50 && d.length === 3, `休符で おすと 音符より おおく おした ことに なり ドロップ なし・せいかくさ 50% まで（${out23}・${acc23}%・${d.length}）`);
     ok(await page.textContent('#completionModal button[onclick="retryLevel()"]') === 'もういちど おなじ もんだい', 'ボタンは「もういちど おなじ もんだい」');
     ok(errors().length === 0, `エラーなし ${errors().join(' / ')}`);
     await page.close();
@@ -1868,7 +1867,7 @@ async function answerAll(page) {
     await waitDone(page); await page.waitForTimeout(300);
     ok(await page.$eval('#mistakeModal', e => e.style.display) !== 'flex' && await page.$eval('#completionModal', e => e.style.display) === 'flex'
       && await page.textContent('#modalTitle') === 'もういちど ちょうせん！', 'ミスが おおくても「ざんねん」では なく もういちど');
-    ok(/ミスが おおかった|音符より おおく おした/.test(await page.textContent('#bestTime')), `ことば（${await page.textContent('#bestTime')}）`);
+    ok(/休符で おした|音符より (おおく|すくなく) おした|ずれた 入りが おおかった/.test(await page.textContent('#bestTime')), `ことば（${await page.textContent('#bestTime')}）`);
     ok((await page.evaluate(() => JSON.parse(localStorage.getItem('rhythm_coins_8')))).length === 3, 'ドロップなし');
     ok((await page.$$('#rhythmLane .rh-note.miss')).length > 0, 'おさなかった 音符は 赤');
     const bars = await page.evaluate(() => JSON.stringify(rhythm.run.bars));
@@ -2011,14 +2010,16 @@ async function answerAll(page) {
     await page.close();
   }
 
-  // 28. けっか：ドロップは せいかくさで きめる。入りの ミス なし・90% いじょう → 金、80% いじょう → そのレベルの 色（つぎの もんだい・スタンプ）
-  //     入りの ミス 1こ まで・70% いじょう → はいいろ（おなじ もんだい）、それ いがい → なし（おなじ もんだい）
+  // 28. けっか：ドロップは せいかくさで きめる。入りの ずれ なし・90% いじょう → 金、80% いじょう → そのレベルの 色（つぎの もんだい・スタンプ）
+  //     入りの ずれ 1こ まで・70% いじょう → はいいろ（おなじ もんだい）、それ いがい → なし（おなじ もんだい）
+  //     おしすぎ・おしたりない・入りの ずれ 4こ いじょう → なし・せいかくさ 50% まで
   {
     const { page, errors } = await openPage(browser, 'index.html#/rhythm', rhythmAll);
     await setBpm(page, 200);
     await page.click('.level-tab[data-group="quarter"]'); await page.waitForTimeout(100);
     await page.click('#level5'); await page.waitForTimeout(300);
     // hold：音符の 長さの どれだけ おすか。extra：count（カウントで おす）・double（1つめで 2かい おす）・skip（1つめを おさない）
+    //   late1・late4（はじめの 1こ・4こを 0.13びょう おくれて おす ＝「いいね」）
     const play = async (hold, extra = '') => {
       const before = await page.evaluate(() => JSON.stringify(rhythm.run.bars));
       await page.click('#rhythmStart'); await page.waitForTimeout(100);
@@ -2026,11 +2027,14 @@ async function answerAll(page) {
         const run = rhythm.run, off = rhythmOffset();
         // カウントの ところで おす（かぞえない）
         if (extra === 'count') { rhythmPress(run.start + 0.05 + off); rhythmRelease(run.start + 0.1 + off); }
+        // おくらせる 音符：つぎの 音符まで 0.3びょう いじょう ある もの（つぎの 音符と まちがえない）
+        const ts = run.tl.targets, lateN = { late1: 1, late4: 4 }[extra] || 0;
+        const lateSet = new Set(ts.map((tg, i) => i).filter(i => !ts[i + 1] || ts[i + 1].t - ts[i].t >= 0.3).slice(0, lateN));
         run.tl.targets.forEach((tg, i) => {
           if (extra === 'skip' && i === 0) return;
           // 1つの 音符で 2かい おす（おしすぎ）
           if (extra === 'double' && i === 0) { rhythmPress(run.start + tg.t + off); rhythmRelease(run.start + tg.t + 0.01 + off); rhythmPress(run.start + tg.t + 0.02 + off); }
-          else rhythmPress(run.start + tg.t + off);
+          else rhythmPress(run.start + tg.t + off + (lateSet.has(i) ? 0.13 : 0));
           rhythmRelease(run.start + tg.t + (tg.end - tg.t) * hold + off);
         });
       }, [hold, extra]);
@@ -2053,14 +2057,19 @@ async function answerAll(page) {
     const normal = await play(0.4);
     ok(normal.outcome === 'normal' && normal.acc >= 80 && normal.acc < 90 && normal.drop === '/img/Bmaru.png' && normal.n === 4 && normal.button === 'つぎの もんだい' && normal.stamps === '200' && !normal.same && normal.text.includes('90%'),
       `入りの ミス なし・80% いじょうで ふつうの色・スタンプ・つぎの もんだい（${JSON.stringify(normal)}）`);
-    const gray = await play(0.8, 'skip');
+    const gray = await play(0.8, 'late1');
     ok(gray.outcome === 'gray' && gray.acc >= 70 && gray.drop === '/img/Nmaru.png' && gray.n === 5 && gray.title === 'もういちど ちょうせん！' && gray.same && gray.stamps === '200',
-      `入りの ミス 1こ・70% いじょうで はいいろ・おなじ もんだい・スタンプなし（${JSON.stringify(gray)}）`);
+      `入りの ずれ 1こ・70% いじょうで はいいろ・おなじ もんだい・スタンプなし（${JSON.stringify(gray)}）`);
     const half = await play(0.6, 'count');
     ok(half.outcome === 'gold' && half.drop === '/img/Gmaru.png' && half.n === 6 && half.stamps === '200,240', `入りの ミス なし・90% いじょうで 金（ゲージ 75% いじょうで 長さ まんてん）・カウントで おしたのは かぞえない（${JSON.stringify(half)}）`);
     ok(half.acc === 100 && half.accText === 'せいかくさ 100%', `けっかは せいかくさ：ぜんぶ ぴったり・ゲージ 75% いじょうなら 100%（${half.accText}）`);
+    // ドロップ なし（せいかくさは 50% まで）：おしすぎ・おしたりない・入りの ずれ 4こ いじょう
     const many = await play(0.8, 'double');
-    ok(many.acc < 100 && many.outcome !== 'none', `おしすぎは せいかくさが へる（${many.acc}%・${many.outcome}）`);
+    ok(many.acc <= 50 && many.outcome === 'none' && many.n === 6 && many.same && /音符より おおく おした/.test(many.text), `おしすぎは ドロップ なし・50% まで（${JSON.stringify(many)}）`);
+    const few = await play(0.8, 'skip');
+    ok(few.acc <= 50 && few.outcome === 'none' && few.n === 6 && few.same && /音符より すくなく おした/.test(few.text), `おしたりないと ドロップ なし・50% まで（${JSON.stringify(few)}）`);
+    const zure4 = await play(0.8, 'late4');
+    ok(zure4.acc <= 50 && zure4.outcome === 'none' && zure4.n === 6 && /ずれた 入りが おおかった/.test(zure4.text), `入りの ずれ 4こで ドロップ なし・50% まで（${JSON.stringify(zure4)}）`);
     // せいかくさの けいさん：音符は 入り はんぶん＋長さ はんぶん（長さは はんぶん まで おせば まんてん、みじかいと 2じょうで へる）。休符の ミスは わる 数が ふえる
     const acc = await page.evaluate(() => {
       const tg = (result, held, checkLen = true) => ({ result, checkLen, gauge: rhythmGauge({}, held) });
@@ -2070,16 +2079,18 @@ async function answerAll(page) {
         full: all(0.9), half: all(0.5), p30: all(0.3), p10: all(0.1),
         good: run([tg('good', 0.9), tg('perfect', 0.9)]), star: run([tg('perfect', 0, false), tg('miss', 0, false)]),
         rest: run([tg('perfect', 0.9), tg('perfect', 0.9)], [{ missed: true }, {}]), extra: run([tg('perfect', 0.9)], [], 2),
+        few: run(Array.from({ length: 8 }, () => tg('perfect', 0.9)), [], 7),
+        zure3: run([...Array.from({ length: 3 }, () => tg('good', 0.9)), ...Array.from({ length: 5 }, () => tg('perfect', 0.9))]),
+        zure4: run([...Array.from({ length: 4 }, () => tg('good', 0.9)), ...Array.from({ length: 4 }, () => tg('perfect', 0.9))]),
       };
     });
     ok(acc.full === 100 && acc.half === 100 && acc.p30 === 68 && acc.p10 === 52, `入りが ぴったりでも 長さが みじかいと ひくく（はんぶん 100・3わり ${acc.p30}・1わり ${acc.p10}）`);
     ok(acc.good === 87 && acc.star === 50 && acc.rest === 66 && acc.extra === 50, `いいね・★・休符の ミス・おしすぎ（${JSON.stringify(acc)}）`);
-    // ドロップの きめかた（入りの ミスの 数・せいかくさ）
-    const grades = await page.evaluate(() => [[0, 95], [0, 90], [0, 89], [0, 80], [0, 79], [1, 95], [1, 70], [1, 69], [2, 99]].map(([m, a]) => {
-      const save = rhythmAccuracy; window.rhythmAccuracy = () => a; problemState.levelMistakes = m;
-      const o = rhythmOutcome(rhythm.run); window.rhythmAccuracy = save; return o;
-    }).join(','));
-    ok(grades === 'gold,gold,normal,normal,gray,gray,gray,none,none', `ドロップの きめかた（${grades}）`);
+    ok(acc.few === 50 && acc.zure3 === 90 && acc.zure4 === 50, `おしたりない・入りの ずれ 4こ いじょうは 50% まで（${JSON.stringify(acc)}）`);
+    // ドロップの きめかた（入りの ずれの 数・せいかくさ・ドロップ なしの じょうけん）
+    const grades = await page.evaluate(() => [[0, 95], [0, 90], [0, 89], [0, 80], [0, 79], [1, 95], [1, 70], [1, 69], [2, 99], [3, 99], [0, 100, true]]
+      .map(([z, a, failed]) => rhythmGradeOf(z, a, failed)).join(','));
+    ok(grades === 'gold,gold,normal,normal,gray,gray,gray,none,none,none,none', `ドロップの きめかた（${grades}）`);
     ok(await page.$eval('#completionModal .drill-only', e => getComputedStyle(e).display) === 'none', 'リズムの けっかには「おめでとう！」を 出さない');
     ok(errors().length === 0, `エラーなし ${errors().join(' / ')}`);
     await page.close();
