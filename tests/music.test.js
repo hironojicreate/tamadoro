@@ -1646,9 +1646,9 @@ async function answerAll(page) {
     const { page, errors } = await openPage(browser, 'index.html#/music', MUSIC_ON);
     await page.click('#musicRhythm'); await page.waitForTimeout(300);
     ok(await page.evaluate(() => location.hash) === '#/rhythm' && await page.isVisible('#openingScreen .title-rhythm'), 'おんがくのへやから リズムへ（タイトル）');
-    ok((await page.$$('.select-level-buttons .level-pair')).length === 21 && await page.isVisible('#level1') && !(await page.isVisible('#level2')), 'リズムは 21レベル。さいしょは ちょうせい だけ');
+    ok((await page.$$('.select-level-buttons .level-pair')).length === 18 && await page.isVisible('#level1') && !(await page.isVisible('#level2')), 'リズムは 18レベル。さいしょは ちょうせい だけ');
     const tabs = await page.$$eval('.level-tabs .level-tab', l => l.map(t => ({ text: t.textContent, locked: t.classList.contains('locked'), on: t.classList.contains('on') })));
-    ok(tabs.length === 7 && tabs[0].on && !tabs[0].locked && tabs.slice(1).every(t => t.locked && t.text.startsWith('🔒')), `まとまりの タブ：じゅんび だけ ひらいている（${tabs.map(t => t.text).join('・')}）`);
+    ok(tabs.length === 6 && tabs[0].on && !tabs[0].locked && tabs.slice(1).every(t => t.locked && t.text.startsWith('🔒')), `まとまりの タブ：じゅんび だけ ひらいている（${tabs.map(t => t.text).join('・')}）`);
     await page.click('.level-tab[data-group="beat"]'); await page.waitForTimeout(100);
     ok(await page.isVisible('#level1') && await page.$eval('.level-tab[data-group="prep"]', t => t.classList.contains('on')), 'ひらいていない タブは おせない');
     // しょうせつの つくりかた
@@ -1678,10 +1678,11 @@ async function answerAll(page) {
     ok(bad.length === 0, `しょうせつは いつも 1しょうせつ ぶん・ぜんぶ やすみ なし・かならず 入れる セルが 入る ${bad.join(' ')}`);
     // タイは 1つに・16ぶと 3れんぷは 長さを 見ない・はやさは 速度の 地図
     const tl = await page.evaluate(() => {
-      const tie = rhythmTimeline(MODES.rhythm.levels[13], [['tqe', 'tqq']]);
-      const fine = rhythmTimeline(MODES.rhythm.levels[16], [['s4', 'e', 'q', 'r']]);
-      const trip = rhythmTimeline(MODES.rhythm.levels[19], [['t3', 'q', 'q', 'r']]);
-      const speed = rhythmTimeline(MODES.rhythm.levels[2], rhythmMakeBars(MODES.rhythm.levels[2]));
+      const tie = rhythmTimeline(MODES.rhythm.levels[10], [['tqe', 'tqq']]);
+      const fine = rhythmTimeline(MODES.rhythm.levels[13], [['s4', 'e', 'q', 'r']]);
+      const trip = rhythmTimeline(MODES.rhythm.levels[16], [['t3', 'q', 'q', 'r']]);
+      const tempoDef = { ...MODES.rhythm.levels[1], bars: 6, tempo: [60, 60, 90, 90, 120, 120] }; // 速度の 地図（しょうせつごとに かわる）
+      const speed = rhythmTimeline(tempoDef, rhythmMakeBars(tempoDef));
       const gaps = [0, 4, 8, 12, 16, 20].map(k => +(speed.targets[k + 1].t - speed.targets[k].t).toFixed(3));
       return {
         tie: tie.targets.map(t => `${t.ticks}${t.checkLen ? 'L' : ''}`).join(','),
@@ -1692,14 +1693,17 @@ async function answerAll(page) {
     });
     ok(tl.tie === '18L,6L,24L', `タイで つないだ 音は 1つ（${tl.tie}）`);
     ok(tl.fine === '----LLL' && tl.trip === '---LL', `16ぶ・3れんぷは 長さを 見ない（${tl.fine} ${tl.trip}）`);
-    ok(tl.gaps === '1,1,0.667,0.667,0.5,0.5', `はやさ：♩=60 → 90 → 120（${tl.gaps}）`);
+    ok(tl.gaps === '1,1,0.667,0.667,0.5,0.5', `速度の 地図：♩=60 → 90 → 120（${tl.gaps}）`);
     ok(await page.evaluate(() => Math.abs(TamaSound.heardTime() - TamaSound.now()) < 0.5), 'おした 時刻を 音の時計に なおせる');
     ok(errors().length === 0, `エラーなし ${errors().join(' / ')}`);
     await page.close();
   }
 
   // テストを はやくするため、テンポを 240 に
-  const fastRhythm = page => page.evaluate(() => MODES.rhythm.levels.forEach(l => { l.bpm = 240; delete l.tempo; }));
+  //   はやさを えらべる レベル（tempos）は 3ばいに（はく：240・180・360）
+  const fastRhythm = page => page.evaluate(() => MODES.rhythm.levels.forEach(l => { l.bpm = 240; if (l.tempos) l.tempos = l.tempos.map(b => b * 3); }));
+  // ぜんぶの レベルを その はやさに（はやさを えらべる レベルは [bpm, bpm+40]。はくの スタンプの レベルは そのまま＝スタンプで つぎが ひらく）
+  const setBpm = (page, bpm) => page.evaluate(bpm => MODES.rhythm.levels.forEach(l => { if (l.stampUnlock) return; l.bpm = bpm; if (l.tempos) l.tempos = [bpm, bpm + 40]; }), bpm);
   // いまの レベルの ぜんぶを「ずれ（秒）」で おして、音の おわりの すこし まえで はなした ことに する
   const tapAll = (page, late, skip = () => false) => page.evaluate(([late, skipSrc]) => {
     const run = rhythm.run;
@@ -1712,7 +1716,7 @@ async function answerAll(page) {
     });
   }, [late, skip.toString()]);
   const waitDone = page => page.waitForFunction(() => !rhythm.run || rhythm.run.phase === 'done' || rhythm.run.phase === 'ready', null, { timeout: 20000 });
-  const rhythmStore = { ...MUSIC_ON, 'tamadoro.rhythm.dataVersion': '2' };
+  const rhythmStore = { ...MUSIC_ON, 'tamadoro.rhythm.dataVersion': '3' };
 
   // 21. リズムの ちょうせい：おす ずれを はかって おぼえる
   {
@@ -1744,16 +1748,17 @@ async function answerAll(page) {
   }
 
   const rhythmAll = { ...rhythmStore, 'tamadoro.rhythm.offset': '0.05' };
-  for (let l = 1; l <= 20; l++) rhythmAll[`rhythm_coins_${l}`] = JSON.stringify(Array(3).fill({ image: '/img/Lmaru.png' }));
+  for (let l = 1; l <= 17; l++) rhythmAll[`rhythm_coins_${l}`] = JSON.stringify(Array(3).fill({ image: '/img/Lmaru.png' }));
+  rhythmAll['tamadoro.rhythm.stamps'] = JSON.stringify({ v: 3, levels: { 2: [80, 60, 120], 3: [80, 60, 120], 4: [80, 60, 120] } });
 
   // 22. リズム はく（★）：ぴったり おすと 金・しょうせつごとに ドロップ。ひらいたときは いちばん あたらしい タブ
   {
     const { page, errors } = await openPage(browser, 'index.html#/rhythm', rhythmAll);
-    ok(await page.$eval('.level-tab[data-group="more"]', t => t.classList.contains('on')) && await page.isVisible('#level21') && !(await page.isVisible('#level2')),
-      'ひらいたときは いちばん あたらしい レベルの タブ（⑥ はってん）');
+    ok(await page.$eval('.level-tab[data-group="more"]', t => t.classList.contains('on')) && await page.isVisible('#level18') && !(await page.isVisible('#level2')),
+      'ひらいたときは いちばん あたらしい レベルの タブ（⑤ はってん）');
     await fastRhythm(page);
     await page.click('.level-tab[data-group="beat"]'); await page.waitForTimeout(100);
-    ok(await page.isVisible('#level2') && !(await page.isVisible('#level21')), 'タブで まとまりを かえる');
+    ok(await page.isVisible('#level2') && !(await page.isVisible('#level18')), 'タブで まとまりを かえる');
     await page.click('#level2'); await page.waitForTimeout(300);
     ok((await page.$$('#rhythmLane .rh-star')).length === 16 && (await page.$$('#rhythmLane .rh-band')).length === 0, 'はく は ★ 16こ（長さの 帯は ない）');
     // おてほん（おさなくても ミスに ならない）
@@ -1783,9 +1788,9 @@ async function answerAll(page) {
   // 23. リズム タン・ウン（長さ）：はやく はなすと「もう少し！」、休符まで おすと「おしい！」（どちらも ミスでは ない。金は なし）
   {
     const { page, errors } = await openPage(browser, 'index.html#/rhythm', rhythmAll);
-    await page.evaluate(() => MODES.rhythm.levels.forEach(l => { l.bpm = 120; }));
+    await setBpm(page, 120);
     await page.click('.level-tab[data-group="quarter"]'); await page.waitForTimeout(100);
-    await page.click('#level6'); await page.waitForTimeout(300);
+    await page.click('#level5'); await page.waitForTimeout(300);
     ok((await page.$$('#rhythmLane .rh-band')).length === (await page.$$('#rhythmLane .rh-head')).length, '音符には 長さの 帯');
     await page.click('#rhythmStart'); await page.waitForTimeout(200);
     const r = await page.evaluate(() => {
@@ -1819,7 +1824,7 @@ async function answerAll(page) {
     await waitDone(page); await page.waitForTimeout(300);
     ok(await page.$eval('#completionModal', e => e.style.display) === 'flex', 'もう少し！・おしい！は ミスでは ない（クリア）');
     ok(/もう少し！ 1こ・おしい！ 1こ・ミス 1こ$/.test(await page.textContent('#clearTime')), `けっか（${await page.textContent('#clearTime')}）`);
-    const d = await page.evaluate(() => JSON.parse(localStorage.getItem('rhythm_coins_6')));
+    const d = await page.evaluate(() => JSON.parse(localStorage.getItem('rhythm_coins_5')));
     ok(d[d.length - 1].image === '/img/Bmaru.png', '金は ミス・もう少し！・おしい！ が 0 の ときだけ');
     ok(errors().length === 0, `エラーなし ${errors().join(' / ')}`);
     await page.close();
@@ -1828,9 +1833,9 @@ async function answerAll(page) {
   // 24. リズム：おさない・休符で おす と ミス → ざんねん
   {
     const { page, errors } = await openPage(browser, 'index.html#/rhythm', rhythmAll);
-    await page.evaluate(() => MODES.rhythm.levels.forEach(l => { l.bpm = 120; }));
+    await setBpm(page, 120);
     await page.click('.level-tab[data-group="eighth"]'); await page.waitForTimeout(100);
-    await page.click('#level9'); await page.waitForTimeout(300);
+    await page.click('#level8'); await page.waitForTimeout(300);
     await page.click('#rhythmStart'); await page.waitForTimeout(200);
     // 「いいね」の はんいを 1こ ためす
     const good = await page.evaluate(() => {
@@ -1866,14 +1871,14 @@ async function answerAll(page) {
     const { page, errors } = await openPage(browser, 'index.html#/rhythm', rhythmAll);
     await fastRhythm(page);
     await page.click('.level-tab[data-group="quarter"]'); await page.waitForTimeout(100);
-    await page.click('#level6'); await page.waitForTimeout(300);
+    await page.click('#level5'); await page.waitForTimeout(300);
     await page.evaluate(() => {
       window.__downs = 0; window.__ups = 0;
       const p = rhythmPress, r = rhythmRelease;
       window.rhythmPress = (...a) => { window.__downs++; return p(...a); };
       window.rhythmRelease = (...a) => { window.__ups++; return r(...a); };
     });
-    await page.mouse.move(640, 400); await page.mouse.down(); await page.waitForTimeout(50);
+    await page.mouse.move(200, 600); await page.mouse.down(); await page.waitForTimeout(50);
     ok(await page.$eval('#rhythmPad', e => e.classList.contains('hit') && e.classList.contains('down')), 'おしている あいだ たいこが へこむ');
     await page.mouse.up(); await page.waitForTimeout(50);
     ok(await page.$eval('#rhythmPad', e => !e.classList.contains('down')), 'はなすと もどる');
@@ -1893,7 +1898,7 @@ async function answerAll(page) {
   {
     const { page, errors } = await openPage(browser, 'index.html#/rhythm', rhythmAll);
     await page.click('.level-tab[data-group="more"]'); await page.waitForTimeout(100);
-    await page.click('#level14'); await page.waitForTimeout(300);
+    await page.click('#level11'); await page.waitForTimeout(300);
     const kana = () => page.evaluate(() => [...document.querySelectorAll('#rhythmLane .rh-kana')].filter(t => getComputedStyle(t).display !== 'none').map(t => t.textContent).length);
     const all = await page.evaluate(() => document.querySelectorAll('#rhythmLane .rh-kana').length);
     const first = await page.evaluate(() => document.querySelectorAll('#rhythmLane .rh-kana:not(.rh-later)').length);
@@ -1904,7 +1909,7 @@ async function answerAll(page) {
     ok(await kana() === 0 && await page.evaluate(() => localStorage.getItem('tamadoro.rhythm.syllables')) === '"none"', 'なし（おぼえておく）');
     ok(await page.evaluate(() => rhythm.run.tl.targets.every(t => !t.result) && document.activeElement.tagName !== 'BUTTON'), 'きりかえを おしても「おす」に ならない');
     await page.click('#rhythmScreen .returnButton'); await page.waitForTimeout(200);
-    await page.click('#level15'); await page.waitForTimeout(300);
+    await page.click('#level12'); await page.waitForTimeout(300);
     ok(await kana() === 0 && await page.$eval('#rhythmSylToggle [data-syl="none"]', b => b.classList.contains('on')), 'つぎの レベルでも なし のまま');
     const v = await page.evaluate(() => {
       const L = MODES.rhythm.levels;
@@ -1912,12 +1917,12 @@ async function answerAll(page) {
       const kinds = def => [...new Set(rhythmTimeline(def, rhythmMakeBars(def)).clicks.map(c => c.kind))].sort().join(',');
       const countLines = def => (rhythmScoreSVG(def, rhythmTimeline(def, rhythmMakeBars(def)), 9).match(/rh-barline count/g) || []).length;
       return {
-        tie: words(L[13], [['tqe', 'tqq']]), dot: words(L[14], [['dq', 'q', 'r']]),
+        tie: words(L[10], [['tqe', 'tqq']]), dot: words(L[11], [['dq', 'q', 'r']]),
         gauge: [0.3, 0.5, 0.6, 0.75, 0.9].map(p => +rhythmGauge({ ticks: 12 }, p).toFixed(3)).join(',') + '/' + rhythmGauge({ ticks: 24 }, 0.5),
         passLine: document.querySelectorAll('#rhythmLane .rh-pass').length,
-        k68: rhythmTimeline(L[20], rhythmMakeBars(L[20])).clicks.slice(0, 7).map(c => c.kind).join(','),
-        k16: kinds(L[16]), kBeat: kinds(L[1]), k24: kinds(L[11]),
-        c24: countLines(L[11]), c34: countLines(L[12]), c44: countLines(L[5]),
+        k68: rhythmTimeline(L[17], rhythmMakeBars(L[17])).clicks.slice(0, 7).map(c => c.kind).join(','),
+        k16: kinds(L[13]), kBeat: kinds(L[1]), k24: kinds(L[8]),
+        c24: countLines(L[8]), c34: countLines(L[9]), c44: countLines(L[4]),
       };
     });
     ok(v.tie === 'ター,タ,ター', `タイの うしろの 音は よみがなを 書かない（${v.tie}）`);
@@ -1927,6 +1932,81 @@ async function answerAll(page) {
     ok(v.k68 === 'strong,sub,sub,beat,sub,sub,strong', `6/8 の ピッは タ・ト・ト・ティ・ト・ト（${v.k68}）`);
     ok(v.k16 === 'beat,first,sub' && v.kBeat === 'beat,first' && v.k24 === 'beat,strong', `1拍めは ピ・ほかは ト・16ぶは うらの テ も・ひょうしは 1拍めが つよい（${v.k16} / ${v.kBeat} / ${v.k24}）`);
     ok(v.c24 === 1 && v.c34 === 1 && v.c44 === 0, `はじめの カウントにも しょうせつの せん（2/4 ${v.c24}・3/4 ${v.c34}・4/4 ${v.c44}）`);
+    ok(errors().length === 0, `エラーなし ${errors().join(' / ')}`);
+    await page.close();
+  }
+
+  // 27. はやさの スタンプ：はくは ♩=80 → 60・120。ぜんぶ そろうと ひとこと・つぎが ひらく・そのあとは ランダム
+  {
+    const { page, errors } = await openPage(browser, 'index.html#/rhythm', { ...rhythmStore, 'tamadoro.rhythm.offset': '0', rhythm_coins_1: JSON.stringify([{ image: '/img/Lmaru.png' }]) });
+    await fastRhythm(page); // はく：240・180・360
+    await page.click('.level-tab[data-group="beat"]'); await page.waitForTimeout(100);
+    ok(await page.isVisible('#level2') && !(await page.isVisible('#level3')) && await page.$$eval('#lock2 .level-stamp', l => l.length === 3 && l.every(x => !x.classList.contains('on'))), 'レベル選びに はやさの スタンプ（まだ ない）');
+    await page.click('#level2'); await page.waitForTimeout(300);
+    const chips = () => page.$$eval('#rhythmTempos .rhythm-tempo', l => l.map(b => `${b.dataset.bpm}${b.classList.contains('on') ? '*' : ''}${b.disabled ? 'x' : ''}${b.querySelector('.rhythm-stamp').textContent}`).join(' '));
+    ok(await chips() === '240* 180x 360x', `さいしょは ♩=80（3ばい）だけ（${await chips()}）`);
+    const play = async () => {
+      await page.click('#rhythmStart'); await page.waitForTimeout(100);
+      await tapAll(page, 0.01);
+      await waitDone(page); await page.waitForTimeout(300);
+      const text = await page.textContent('#bestTime');
+      await page.click('#completionModal >> text=もんだいをえらぶ'); await page.waitForTimeout(300);
+      return text;
+    };
+    const first = await play();
+    ok(first.includes('スタンプ') && first.includes('ちょうせん'), `きほんを クリアすると スタンプ・ほかの はやさが ひらく（${first}）`);
+    ok(!(await page.isVisible('#level3')), 'スタンプ 1こでは つぎは ひらかない');
+    await page.click('#level2'); await page.waitForTimeout(300);
+    ok(await chips() === '240✓ 180* 360', `つぎは まだの はやさ（${await chips()}）`);
+    await play();
+    await page.click('#level2'); await page.waitForTimeout(300);
+    await page.click('#rhythmTempos [data-bpm="360"]'); await page.waitForTimeout(300);
+    ok(await page.evaluate(() => rhythm.run.bpm) === 360 && (await page.textContent('#rhythmInfo')).startsWith('♩=360'), 'はやさを えらぶ');
+    const last = await play();
+    ok(last.includes('おなじ 間かく') && last.includes('つぎの レベルが ひらいたよ'), `ぜんぶ そろうと ひとことと 解放（${last}）`);
+    ok(await page.isVisible('#level3') && await page.$$eval('#lock2 .level-stamp.on', l => l.length === 3), 'つぎの レベルが ひらく・スタンプ 3こ');
+    const bpms = new Set();
+    for (let k = 0; k < 12; k++) {
+      await page.click('#level2'); await page.waitForTimeout(150);
+      bpms.add(await page.evaluate(() => rhythm.run.bpm));
+      await page.click('#rhythmScreen .returnButton'); await page.waitForTimeout(150);
+    }
+    ok(bpms.size >= 2, `そのあとは はやさが ランダム（${[...bpms].join(',')}）`);
+    await page.click('#level2'); await page.waitForTimeout(300);
+    ok(await page.$$eval('#rhythmTempos .rhythm-tempo', l => l.every(b => b.disabled)) && (await page.textContent('#rhythmTempos')).includes('ランダム'), 'ランダムの ときは えらばない');
+    // 4ぶおんぷは「ふつう」「はやい」。つぎは ドロップ 3こで ひらく（スタンプでは ない）
+    await page.evaluate(() => { localStorage.setItem('rhythm_coins_4', JSON.stringify([1, 2, 3].map(() => ({ image: '/img/Mmaru.png' })))); });
+    await page.click('#rhythmScreen .returnButton'); await page.waitForTimeout(200);
+    await page.evaluate(() => { TamaStore.writeJSON('tamadoro.rhythm.stamps', { v: 3, levels: { ...rhythmStampData().levels, 3: [240, 180, 360], 4: [240, 180, 360] } }); returnMenu(); });
+    await page.click('.level-tab[data-group="quarter"]'); await page.waitForTimeout(100);
+    await page.click('#level5'); await page.waitForTimeout(300);
+    ok((await page.textContent('#rhythmTempos')).includes('ふつう') && await chips() === '240* 336x', `4ぶおんぷは ふつう・はやい（${await chips()}）`);
+    ok(errors().length === 0, `エラーなし ${errors().join(' / ')}`);
+    await page.close();
+  }
+
+  // 28. 金の ドロップは ゲージ いっぱい（長さの 75%）の ときだけ。はんぶん なら「もう少し！」に ならない
+  {
+    const { page, errors } = await openPage(browser, 'index.html#/rhythm', rhythmAll);
+    await setBpm(page, 200);
+    await page.click('.level-tab[data-group="quarter"]'); await page.waitForTimeout(100);
+    const run = async hold => {
+      await page.click('#level5'); await page.waitForTimeout(300);
+      await page.click('#rhythmStart'); await page.waitForTimeout(100);
+      await page.evaluate(hold => {
+        const run = rhythm.run, off = rhythmOffset();
+        run.tl.targets.forEach(tg => { rhythmPress(run.start + tg.t + off); rhythmRelease(run.start + tg.t + (tg.end - tg.t) * hold + off); });
+      }, hold);
+      await waitDone(page); await page.waitForTimeout(300);
+      const out = { text: await page.textContent('#bestTime'), short: await page.evaluate(() => rhythm.run.counts.short), full: await page.$$eval('#rhythmLane .rh-fill.full', l => l.length),
+        drop: await page.evaluate(() => { const d = JSON.parse(localStorage.getItem('rhythm_coins_5')); return d[d.length - 1].image; }) };
+      await page.click('#completionModal >> text=もんだいをえらぶ'); await page.waitForTimeout(300);
+      return out;
+    };
+    const half = await run(0.6);
+    ok(half.short === 0 && half.full === 0 && half.drop !== '/img/Gmaru.png' && half.text.includes('ゲージを いっぱい'), `60% おすと 長さ OK だが 金では ない（${JSON.stringify(half)}）`);
+    const most = await run(0.8);
+    ok(most.short === 0 && most.full > 0 && most.drop === '/img/Gmaru.png', `80% おすと ゲージ いっぱいで 金（${JSON.stringify(most)}）`);
     ok(errors().length === 0, `エラーなし ${errors().join(' / ')}`);
     await page.close();
   }

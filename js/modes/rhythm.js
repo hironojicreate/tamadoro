@@ -1,7 +1,8 @@
 // リズム（おんがくのへや）
 //   流れてくる がくふに 合わせて おす（問題の進め方は js/engines/rhythm.js、設計は docs/rhythm-design.md）
-//   ① はく（★。おした しゅんかんだけ）→ ② 4ぶおんぷ → ③ 8ぶおんぷ → ④ くみあわせ → ⑤ ひょうし → ⑥ はってん
-//   音符は のばして おす（ゲージが 75% に とどく まえに はなすと「もう少し！」、休符まで おしつづけると「おしい！」。どちらも ミスでは ない）
+//   ① はく（★。おした しゅんかんだけ。♩=60・80・120 の スタンプ）→ ② 4ぶおんぷ → ③ 8ぶおんぷ（ふつう・はやい）→ ④ ひょうし → ⑤ はってん
+//   音符は のばして おす（長さの はんぶん まで おさないと「もう少し！」、休符まで おしつづけると「おしい！」。どちらも ミスでは ない）
+//   金の ドロップは、ゲージを いっぱい（長さの 75%）まで おしたとき だけ
 (function () {
     const judge = { perfect: 0.08, good: 0.18 };  // ぴったり・いいね の はば（秒）
 
@@ -13,12 +14,12 @@
         music: true,
         backTo: '#/music',
         inRecords: false,
-        dataVersion: 2,                   // レベルの ならびを かえたら 1つ 上げる（まえの ドロップ・きろくを 消す。js/app.js）
+        dataVersion: 3,                   // レベルの ならびを かえたら 1つ 上げる（まえの ドロップ・きろく・スタンプを 消す。js/app.js）
         storagePrefix: 'rhythm',          // ドロップの保存キー rhythm_coins_3 など
         bestTimePrefix: 'rhythm',
         menuCoinSize: '25px',
         deleteMessage: 'リズムのデータを消去しました',
-        rescue: { type: 'slider', max: 21 },
+        rescue: { type: 'slider', max: 18 },
         maxMistakes: 4,                   // ミス 4こで ざんねん（3こ までなら クリア）
         perfectClear: {},
         existingCoinsLevels: [],
@@ -34,61 +35,66 @@
             { id: 'beat', label: '① はく ★' },
             { id: 'quarter', label: '② 4ぶおんぷ ♩' },
             { id: 'eighth', label: '③ 8ぶおんぷ ♪' },
-            { id: 'mix', label: '④ くみあわせ' },
-            { id: 'meter', label: '⑤ ひょうし' },
-            { id: 'more', label: '⑥ はってん' },
+            { id: 'meter', label: '④ ひょうし' },
+            { id: 'more', label: '⑤ はってん' },
         ],
 
         // ちょうせい → はく は ドロップ1こ、ほかは 3こで つぎが ひらく
+        // ただし はくの レベル（stampUnlock）は、ぜんぶの はやさの スタンプで つぎが ひらく（js/engines/rhythm.js）
         coinsToUnlock: level => (level === 2 ? 1 : 3),
+        isUnlocked(level) {
+            const prev = MODES.rhythm.levels[level - 2];
+            if (prev && prev.stampUnlock) return rhythmStampsComplete(level - 1);
+            return TamaStore.getCoins(level - 1).length >= MODES.rhythm.coinsToUnlock(level);
+        },
+        // レベル選びの ボタンの 下に スタンプ（♩=60 ✓ など）
+        refreshLevelExtras: () => rhythmShowLevelStamps(),
+        // rescue：えらんだ レベルの 手前までは ドロップと スタンプを そろえる
+        restoreLevels: () => rhythmRestoreLevels(),
+        onDeleteData: () => rhythmClearStamps(),
 
         // beat：★の レベル（おした しゅんかんだけ）。cells：つかう セル（js/engines/rhythm.js の RHYTHM_CELLS）
         // required：かならず 入れる セル、meter：4/4（ないとき）・2/4・3/4・6/8、bpm：1ぷんに 何パルス（6/8 は ♩.）
-        // tempo：しょうせつごとの 速度（はやさ）、silent：ピッと ★が きえる しょうせつ（0から）
-        // backing：うしろで 鳴る リズムの セル（つられない）、endRest：さいごの 拍は 休符、phrase：2しょうせつ ずつ
-        // accent：1拍めの ピッを つよく（ひょうしが うかびあがる）、subdivide：8ぶの うらも 小さく ピッ（16ぶ・6/8 の タトト ティトト）
+        // tempos：えらべる はやさ（はじめが きほん。きほんを クリアすると ほかも えらべる。クリアした はやさに スタンプ）
+        //   stampUnlock：ぜんぶの はやさの スタンプで つぎが ひらき、そのあとは はやさが ランダム。tempoNames：はやさの なまえ（ふつう・はやい）
+        // silent：ピッと ★が きえる しょうせつ（0から）、backing：うしろで 鳴る リズムの セル（つられない）
+        // endRest：さいごの 拍は 休符、cards：2はくの カード（2びょうし）
+        // accent：1拍めの ピに ドンを かさねる（ひょうしが うかびあがる）、subdivide：8ぶの うらに 小さく テ（16ぶ・6/8）
         levels: [
             { group: 'prep', label: 'ちょうせい', comment: 'さいしょに やってね', drop: 'L',
               beat: true, calibrate: true, bars: 2, bpm: 90,
               hint: 'ピッと いっしょに ★を おすと、この端末の ずれを はかって おぼえるよ' },
 
             { group: 'beat', label: 'はく', comment: 'ピッと いっしょに ★', drop: 'M',
-              beat: true, bars: 4, bpm: 80, ...judge,
+              beat: true, bars: 4, bpm: 80, tempos: [80, 60, 120], stampUnlock: true, ...judge,
+              done: 'はやくても おそくても、はくは いつも おなじ 間かく！',
               hint: 'はくは 音楽の しんぞう。ずっと おなじ 間かくで つづくよ' },
-            { group: 'beat', label: 'はやさ', comment: 'はやい・おそい', drop: 'M',
-              beat: true, bars: 6, bpm: 60, tempo: [60, 60, 90, 90, 120, 120], ...judge,
-              hint: 'はくの はやさが「速度」。♩=60 は 1ぷんに 60かい' },
             { group: 'beat', label: 'こころの はく', comment: 'ピッが きえても', drop: 'M',
-              beat: true, bars: 5, bpm: 80, silent: [2, 3], ...judge,
+              beat: true, bars: 5, bpm: 80, tempos: [80, 60, 120], stampUnlock: true, silent: [2, 3], ...judge,
+              done: 'きこえなくても、はくは こころの 中で つづいている！',
               hint: 'ピッが きえても、こころの 中で 1・2・3・4' },
             { group: 'beat', label: 'つられない', comment: 'リズムを ききながら ★', drop: 'M',
-              beat: true, bars: 4, bpm: 84, backing: ['q', 'e', 'r', 're', 'er'], ...judge,
+              beat: true, bars: 4, bpm: 80, tempos: [80, 60, 120], stampUnlock: true, backing: ['q', 'e', 'r', 're', 'er'], ...judge,
+              done: 'リズムが かわっても、はくは かわらない！',
               hint: 'リズムが かわっても、はくは かわらないよ' },
 
             { group: 'quarter', label: 'タン・ウン', comment: '4ぶおんぷ・4ぶきゅうふ', drop: 'B',
-              cells: ['q', 'r'], required: ['r'], bars: 4, bpm: 80, endRest: true, ...judge,
-              hint: 'タンは ★から つぎの ★まで おしつづける。ウンは はなす' },
+              cells: ['q', 'r'], required: ['r'], bars: 4, bpm: 80, tempos: [80, 112], tempoNames: ['ふつう', 'はやい'], endRest: true, ...judge,
+              hint: 'タンは ★から つぎの ★まで のばす。ウンは はなす' },
             { group: 'quarter', label: 'ターアー', comment: '2ぶおんぷ・2ぶきゅうふ', drop: 'B',
-              cells: ['q', 'r', 'h', 'hr'], required: ['h', 'hr'], bars: 4, bpm: 80, endRest: true, ...judge,
-              hint: 'ターアーは 2はく ぶん おしつづける' },
+              cells: ['q', 'r', 'h', 'hr'], required: ['h', 'hr'], bars: 4, bpm: 80, tempos: [80, 112], tempoNames: ['ふつう', 'はやい'], endRest: true, ...judge,
+              hint: 'ターアーは 2はく ぶん のばす' },
 
             { group: 'eighth', label: 'タタ', comment: '8ぶおんぷ', drop: 'A',
-              cells: ['q', 'e', 'r'], required: ['e'], bars: 4, bpm: 76, endRest: true, ...judge,
+              cells: ['q', 'e', 'r'], required: ['e'], bars: 4, bpm: 76, tempos: [76, 104], tempoNames: ['ふつう', 'はやい'], endRest: true, ...judge,
               hint: 'タタは 1はくに 2かい。はんぶんずつ おす' },
             { group: 'eighth', label: 'ウタ・タウ', comment: '8ぶきゅうふ', drop: 'A',
-              cells: ['q', 'e', 'r', 're', 'er'], required: ['re', 'er'], bars: 4, bpm: 72, endRest: true, ...judge,
+              cells: ['q', 'e', 'r', 're', 'er'], required: ['re', 'er'], bars: 4, bpm: 72, tempos: [72, 100], tempoNames: ['ふつう', 'はやい'], endRest: true, ...judge,
               hint: 'ウタは うしろの はんぶんだけ、タウは まえの はんぶんだけ' },
-
-            { group: 'mix', label: '2はくの カード', comment: 'タン・タタ・ウン', drop: 'R',
-              cards: true, cells: ['q', 'e', 'r', 're', 'er', 'h'], required: ['e', 're'], bars: 4, bpm: 84, endRest: true, ...judge,
-              hint: '2はくの カードを 2まい ならべて 1しょうせつ' },
-            { group: 'mix', label: '2しょうせつ', comment: '4はく × 2', drop: 'R',
-              phrase: true, cells: ['q', 'e', 'r', 're', 'er', 'h'], required: ['e'], bars: 4, bpm: 92, ...judge,
-              hint: '2しょうせつで ひとまとまり。おわりは ウンで いきつぎ' },
 
             { group: 'meter', label: '2びょうし', comment: 'つよい・よわい', drop: 'K',
               meter: '2/4', accent: true, cards: true, cells: ['q', 'e', 'r', 're', 'er'], required: ['e', 'r'], bars: 6, bpm: 88, endRest: true, ...judge,
-              hint: '1はくめが つよい（ドンと 高い ピッ）。1・2、1・2' },
+              hint: '1はくめが つよい（ピと ドン）。1・2、1・2' },
             { group: 'meter', label: '3びょうし', comment: 'つよい・よわい・よわい', drop: 'K',
               meter: '3/4', accent: true, cells: ['q', 'e', 'r', 'dh'], required: ['e', 'dh'], bars: 4, bpm: 96, endRest: true, ...judge,
               hint: '1・2・3、1・2・3。ターアーアーは 3はく' },
