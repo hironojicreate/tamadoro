@@ -262,12 +262,13 @@ function rhythmMakeBar(def, b, n) {
 //   1しょうせつめ：はじまり（拍の 頭から 入る。むずかしい ときは 裏から：ウタ など）
 //   2しょうせつめ：つなぎ（おわりで ひと息：休符 か 長い 音）
 //   3しょうせつめ：もりあがり（1しょうせつめの まえ はんぶんを のこして、うしろは 休符なしで こまかく。音の 数が 1しょうせつめより おおい）
-//   4しょうせつめ：おわり（2しょうせつめの まえ はんぶんを のこして、さいごは 休符。むずかしい ときは 裏で おわる：ウタ など）
+//   4しょうせつめ：おわり（2しょうせつめの まえ はんぶんを のこして、さいごの 拍は 休符。その まえの 拍は タン・ウタ・タカタン）
 //   はじめの 2しょうせつが たね、うしろの 2しょうせつは その へんか。
 const RHYTHM_SHAPE = true;      // false で まえの つくりかた（しょうせつを ばらばらに）
-const RHYTHM_OFFBEAT = 0.25;    // 裏から はじまる・裏で おわる もんだいの わりあい（その レベルで ドロップを とった あと）
+const RHYTHM_OFFBEAT = 0.2;      // 裏から はじまる もんだいの わりあい（その レベルで ドロップを とった あと）
 const RHYTHM_OFF_START = ['re', 'rs3', 'r6'];   // 裏から はじまる セル
-const RHYTHM_OFF_END = ['re', 'syn', 'tee'];    // 裏で おわる セル（さいごの 音が 裏）
+// 4しょうせつめの おわり：さいごの 拍は 休符、その まえの 拍は タン・ウタ・タカタン の どれか（タンを おおく）
+const RHYTHM_ENDING = [['q', 6], ['re', 1], ['se', 1]];
 const RHYTHM_BREATH = ['r', 'h', 'dh', 'd6'];   // つなぎの ひと息（休符 か 長い 音。ない レベルは 4ぶおんぷ）
 
 // たたく 音の 数（タイで つないだ 音は 1つ）
@@ -294,15 +295,36 @@ function rhythmHead(bar, meter) {
     return head;
 }
 
-// head ＋ あいだ（cells から）＋ tail で 1しょうせつ（やすみは はんぶん まで）
-function rhythmBuild(meter, cells, head, tail) {
+// head ＋ あいだ（cells から）＋ tail（セルの ならび）で 1しょうせつ（やすみは はんぶん まで）
+function rhythmBuild(meter, cells, head, tail = []) {
     const from = rhythmTicks(head);
-    const to = meter.bar - (tail ? RHYTHM_CELLS[tail].ticks : 0);
-    if (to < from || (tail && !rhythmCellFits(tail, to, meter.bar, meter))) return null;
+    const to = meter.bar - rhythmTicks(tail);
+    if (to < from) return null;
+    let pos = to;
+    for (const id of tail) {
+        if (!rhythmCellFits(id, pos, meter.bar, meter)) return null;
+        pos += RHYTHM_CELLS[id].ticks;
+    }
     const body = rhythmFill(cells, meter, from, to);
     if (!body) return null;
-    const bar = [...head, ...body, ...(tail ? [tail] : [])];
+    const bar = [...head, ...body, ...tail];
     return rhythmRestTicks(bar) * 2 > meter.bar ? null : bar;
+}
+
+// おもみつきで 1つ えらぶ（[[もの, おもみ], …]）
+function rhythmPickWeighted(list) {
+    let x = Math.random() * list.reduce((sum, [, w]) => sum + w, 0);
+    for (const [item, w] of list) { x -= w; if (x < 0) return item; }
+    return list[list.length - 1][0];
+}
+
+// 4しょうせつめの おわり（さいごの 拍 ＋ その まえの 拍）
+function rhythmEndingTail(def) {
+    if (def.endRest) {
+        const ends = RHYTHM_ENDING.filter(([id]) => id === 'q' || def.cells.includes(id));
+        return [rhythmPickWeighted(ends), 'r'];
+    }
+    return def.endCell ? [def.endCell] : [];
 }
 
 // ためして よい ものを えらぶ（ok に あう ものが なければ さいごに できた もの）
@@ -322,29 +344,27 @@ function rhythmMakePhrase(def, offbeat) {
     const cells = def.cells;
     const has = list => list.filter(id => cells.includes(id));
     const r = offbeat ? Math.random() : 1;
-    const offStart = r < RHYTHM_OFFBEAT / 2 && has(RHYTHM_OFF_START).length ? rhythmPick(has(RHYTHM_OFF_START)) : null;
-    const offEnd = !offStart && r < RHYTHM_OFFBEAT && def.endRest && has(RHYTHM_OFF_END).length ? rhythmPick(has(RHYTHM_OFF_END)) : null;
+    const offStart = r < RHYTHM_OFFBEAT && has(RHYTHM_OFF_START).length ? rhythmPick(has(RHYTHM_OFF_START)) : null;
     const startsOnBeat = bar => RHYTHM_CELLS[bar[0]].ev[0][1] !== 'r';
 
     // 1：はじまり
-    const b1 = rhythmTry(() => rhythmBuild(meter, cells, offStart ? [offStart] : [], null), bar => offStart || startsOnBeat(bar));
+    const b1 = rhythmTry(() => rhythmBuild(meter, cells, offStart ? [offStart] : []), bar => offStart || startsOnBeat(bar));
     if (!b1) return null;
     // 2：つなぎ（さいごに ひと息）
     const breath = has(RHYTHM_BREATH).length ? has(RHYTHM_BREATH) : has(['q']);
-    const b2 = rhythmTry(() => rhythmBuild(meter, cells, [], breath.length ? rhythmPick(breath) : null),
+    const b2 = rhythmTry(() => rhythmBuild(meter, cells, [], breath.length ? [rhythmPick(breath)] : []),
         bar => bar.join() !== b1.join() && startsOnBeat(bar));
     if (!b2) return null;
     // 3：もりあがり（1の まえ はんぶん ＋ 休符の ない セルで こまかく）
     const busy = cells.filter(id => RHYTHM_CELLS[id].ev.every(e => e[1] !== 'r'));
     const head1 = rhythmHead(b1, meter);
-    const b3 = rhythmTry(() => rhythmBuild(meter, busy.length ? busy : cells, head1, null),
+    const b3 = rhythmTry(() => rhythmBuild(meter, busy.length ? busy : cells, head1),
         bar => rhythmOnsets(bar) > rhythmOnsets(b1));
     if (!b3) return null;
-    // 4：おわり（2の まえ はんぶん ＋ さいごは 休符・きまった セル・裏で おわる）
-    const tail = offEnd || (def.endRest ? 'r' : def.endCell || null);
+    // 4：おわり（2の まえ はんぶん ＋ さいごの 拍は 休符、その まえは タン・ウタ・タカタン。6/8 は きまった セル）
     const differs = bar => bar.join() !== b2.join();
-    let b4 = rhythmTry(() => rhythmBuild(meter, cells, rhythmHead(b2, meter), tail), differs);
-    if (!b4 || !differs(b4)) b4 = rhythmTry(() => rhythmBuild(meter, cells, [], tail), differs) || b4; // まえ はんぶんを のこすと 2と おなじに なる とき
+    let b4 = rhythmTry(() => rhythmBuild(meter, cells, rhythmHead(b2, meter), rhythmEndingTail(def)), differs);
+    if (!b4 || !differs(b4)) b4 = rhythmTry(() => rhythmBuild(meter, cells, [], rhythmEndingTail(def)), differs) || b4; // まえ はんぶんを のこすと 2と おなじに なる とき
     if (!b4) return null;
     return [b1, b2, b3, b4];
 }
@@ -356,7 +376,11 @@ function rhythmMakeBars(def, cells = null, offbeat = false) {
     const shape = RHYTHM_SHAPE && !cells && !d.beat && !d.cards && !d.phrase && d.bars === 4;
     for (let tries = 0; shape && tries < 300; tries++) {
         const bars = rhythmMakePhrase(d, offbeat);
-        if (bars && (d.required || []).every(id => bars.flat().includes(id))) return bars;
+        if (!bars) continue;
+        // required は おわり（4の さいご 2拍）・裏からの 入りの ほかで さがす（そこで みたすと その かたちばかり ふえるので）
+        const b1 = RHYTHM_CELLS[bars[0][0]].ev[0][1] === 'r' ? bars[0].slice(1) : bars[0];
+        const core = [...b1, ...bars[1], ...bars[2], ...(d.endRest ? bars[3].slice(0, -2) : bars[3])];
+        if ((d.required || []).every(id => core.includes(id))) return bars;
     }
     for (let tries = 0; tries < 300; tries++) {
         const bars = [];
@@ -671,7 +695,7 @@ function rhythmStartLevel(level) {
         pressing: false,  // いま おしている か
         barDone: new Set(),
         barFlags: new Set(), // ミス・もう少し！・おしい！ が あった しょうせつ
-        counts: { short: 0, late: 0 },
+        counts: { short: 0, late: 0, presses: 0 }, // presses：カウントの あとに おした かず
         bpm,
     };
     problemState.patterns = bars;
@@ -794,7 +818,7 @@ function rhythmBegin(phase) {
     run.held = null;
     run.barDone = new Set();
     run.barFlags = new Set();
-    run.counts = { short: 0, late: 0 };
+    run.counts = { short: 0, late: 0, presses: 0 };
     run.taps = [];
     run.tl.targets.forEach(tg => { tg.result = null; tg.len = null; tg.full = false; });
     document.querySelectorAll('#rhythmLane .rh-note, #rhythmLane .rh-restmark').forEach(n => n.classList.remove('perfect', 'good', 'miss', 'short', 'late'));
@@ -925,6 +949,8 @@ function rhythmPress(heard) {
     const calibrate = !!def.calibrate;
     const t = heard - run.start - (calibrate ? 0 : rhythmOffset());
     const window = calibrate ? 0.35 : def.good;
+    // おした かず（カウントの ところは かぞえない。1つめの 音符を はやめに おした ぶんは かぞえる）
+    if (!calibrate && t >= run.tl.timeOf(run.tl.countTicks) - def.good) run.counts.presses++;
     let best = null;
     run.tl.targets.forEach(tg => {
         if (tg.result) return;
@@ -1081,9 +1107,14 @@ function rhythmFlash(kind) {
 const RHYTHM_SHORT_LIMIT = 3;
 const RHYTHM_GRAY = '/img/Nmaru.png';
 
+// おしすぎ：音符（タイで つないだ 音は 1つ）より おおく おした
+function rhythmTooMany(run) {
+    return run.counts.presses > run.tl.targets.length;
+}
+
 function rhythmOutcome(run) {
     const misses = problemState.levelMistakes;
-    if (misses >= currentMode.maxMistakes || run.counts.late > 0) return 'none';
+    if (misses >= currentMode.maxMistakes || run.counts.late > 0 || rhythmTooMany(run)) return 'none';
     if (misses > 0 || run.tl.targets.some(tg => tg.result !== 'perfect')) return 'gray';
     if (run.counts.short >= RHYTHM_SHORT_LIMIT) return 'normal';
     return 'gold';
@@ -1138,7 +1169,8 @@ function rhythmFinish() {
             gold: 'ぜんぶ ぴったり！ 金の ドロップ',
             normal: 'ぜんぶ ぴったり！ 音を もっと のばすと 金の ドロップ',
             gray: 'ずれた ところが あったよ。おなじ もんだいを もういちど',
-            none: late > 0 ? '休符まで おしつづけた ところが あったよ。おなじ もんだいを もういちど'
+            none: rhythmTooMany(run) ? `音符より おおく おしたよ（音符 ${targets.length}こ・おした ${run.counts.presses}かい）。おなじ もんだいを もういちど`
+                : late > 0 ? '休符まで おしつづけた ところが あったよ。おなじ もんだいを もういちど'
                 : 'ミスが おおかったよ。おなじ もんだいを もういちど',
         };
         const stamp = same ? '' : rhythmGiveStamp(level, run.bpm);
