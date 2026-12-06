@@ -1840,6 +1840,13 @@ async function answerAll(page) {
       return tg.result;
     });
     ok(good === 'good', `0.12びょう おそいと「いいね」（${good}）`);
+    // 休符の はじめで おしても ミス。おなじ 休符で 2かい おしても 1こ
+    const restStart = await page.evaluate(() => {
+      const run = rhythm.run, r = run.tl.rests.find(x => x.t > run.tl.targets[0].end), t = run.start + r.t + 0.01 + rhythmOffset();
+      rhythmPress(t); rhythmRelease(t + 0.02); rhythmPress(t + 0.04); rhythmRelease(t + 0.05);
+      return problemState.levelMistakes;
+    });
+    ok(restStart === 1, `休符の はじめで おしても ミス（1つの 休符で 1こ。${restStart}）`);
     // 休符で おす・ほかは おさない
     await page.evaluate(() => {
       const run = rhythm.run;
@@ -1906,7 +1913,8 @@ async function answerAll(page) {
       const countLines = def => (rhythmScoreSVG(def, rhythmTimeline(def, rhythmMakeBars(def)), 9).match(/rh-barline count/g) || []).length;
       return {
         tie: words(L[13], [['tqe', 'tqq']]), dot: words(L[14], [['dq', 'q', 'r']]),
-        gauge: [rhythmGauge({ ticks: 12 }, 0.5), rhythmGauge({ ticks: 24 }, 0.5), rhythmGauge({ ticks: 6 }, 0.5)].join(','),
+        gauge: [0.3, 0.5, 0.6, 0.75, 0.9].map(p => +rhythmGauge({ ticks: 12 }, p).toFixed(3)).join(',') + '/' + rhythmGauge({ ticks: 24 }, 0.5),
+        passLine: document.querySelectorAll('#rhythmLane .rh-pass').length,
         k68: rhythmTimeline(L[20], rhythmMakeBars(L[20])).clicks.slice(0, 7).map(c => c.kind).join(','),
         k16: kinds(L[16]), kBeat: kinds(L[1]), k24: kinds(L[11]),
         c24: countLines(L[11]), c34: countLines(L[12]), c44: countLines(L[5]),
@@ -1914,9 +1922,10 @@ async function answerAll(page) {
     });
     ok(v.tie === 'ター,タ,ター', `タイの うしろの 音は よみがなを 書かない（${v.tie}）`);
     ok(v.dot === 'ター,タ,タン,ウン', `ふてんの ぶんは よみがなを 書かない（${v.dot}）`);
-    ok(v.gauge === '0.75,0.5,0.75', `ゲージ：4ぶ まで は はんぶん おすと 75%、2ぶは まっすぐ（${v.gauge}）`);
+    ok(v.gauge === '0.45,0.75,0.85,1,1/0.75', `ゲージ：はんぶん おすと 75%、75% おすと いっぱい（${v.gauge}）`);
+    ok(v.passLine === 0, 'ゲージに 目安の せんは ない');
     ok(v.k68 === 'strong,sub,sub,beat,sub,sub,strong', `6/8 の ピッは タ・ト・ト・ティ・ト・ト（${v.k68}）`);
-    ok(v.k16 === 'beat,sub' && v.kBeat === 'beat' && v.k24 === 'beat,strong', `16ぶは うらも ピッ・ひょうしは 1拍めが つよい・ほかは おなじ ピッ（${v.k16} / ${v.kBeat} / ${v.k24}）`);
+    ok(v.k16 === 'beat,first,sub' && v.kBeat === 'beat,first' && v.k24 === 'beat,strong', `1拍めは ピ・ほかは ト・16ぶは うらの テ も・ひょうしは 1拍めが つよい（${v.k16} / ${v.kBeat} / ${v.k24}）`);
     ok(v.c24 === 1 && v.c34 === 1 && v.c44 === 0, `はじめの カウントにも しょうせつの せん（2/4 ${v.c24}・3/4 ${v.c34}・4/4 ${v.c44}）`);
     ok(errors().length === 0, `エラーなし ${errors().join(' / ')}`);
     await page.close();

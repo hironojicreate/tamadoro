@@ -389,17 +389,17 @@ const TamaSound = {
         return gain;
     },
 
-    // メトロノームの ピッ。when は 音の時計の 時刻
-    //   kind：false・'beat' ふつう、true 高い（けんばんの カウントの 1拍め）
-    //   'strong' 1拍めの アクセント（高い ピッ ＋ ひくい ドン。ひょうしの レベル）、'sub' 8ぶの うら（小さく）
+    // メトロノーム。when は 音の時計の 時刻
+    //   kind：'first'・true 1拍めの ピ（高い）、false・'beat' ほかの 拍の ト、'sub' 8ぶの うらの テ（小さく）
+    //   'strong' ピ ＋ ひくい ドン（ひょうしの レベル）。8ぶの うらが あると「ピ テ ト テ ト テ ト テ」、ないと「ピ ト ト ト」
     click(when, kind = false, bus = null) {
         const ctx = this.live();
         if (!ctx) return;
         const out = bus || this.master;
         const { freq, gain } = kind === 'strong' ? { freq: 1760, gain: 0.26 }
-            : kind === true ? { freq: 1760, gain: 0.22 }
-            : kind === 'sub' ? { freq: 1568, gain: 0.05 }
-            : { freq: 1175, gain: 0.13 };
+            : kind === true || kind === 'first' ? { freq: 1760, gain: 0.2 }
+            : kind === 'sub' ? { freq: 1318, gain: 0.05 }
+            : { freq: 880, gain: 0.16 };
         const osc = ctx.createOscillator();
         osc.type = 'square';
         osc.frequency.value = freq;
