@@ -1674,6 +1674,9 @@ html {
 .rh-note.short,
 .rh-note.late { color: #e67e22; }
 
+/* けっかの 画面：リズムは「おめでとう！」を 出さない（もういちど の ときも ある ので） */
+html[data-mode="rhythm"] #completionModal .drill-only { display: none; }
+
 /* けっかの せいかくさ（%） */
 html[data-mode="rhythm"] #clearTime .rhythm-accuracy-label { font-weight: 900; color: #7b241c; }
 html[data-mode="rhythm"] #clearTime .rhythm-accuracy {

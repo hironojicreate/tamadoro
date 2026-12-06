@@ -1785,7 +1785,7 @@ async function answerAll(page) {
     await page.close();
   }
 
-  // 23. リズム タン・ウン（長さ）：はやく はなすと「もう少し！」、休符まで おすと「おしい！」（おしい！が あると ドロップなし・おなじ もんだい）
+  // 23. リズム タン・ウン（長さ）：はやく はなすと「もう少し！」、休符まで おすと「おしい！」。休符で おすと ミス（入りの ミス 1こ → はいいろ か なし・おなじ もんだい）
   {
     const { page, errors } = await openPage(browser, 'index.html#/rhythm', rhythmAll);
     await setBpm(page, 120);
@@ -1825,12 +1825,14 @@ async function answerAll(page) {
     ok(r.restMiss.flash === 'miss' && r.restMiss.red === 1 && r.restMiss.mistakes === 1, `休符で あたらしく おすと ミス（休符が 赤。${JSON.stringify(r.restMiss)}）`);
     ok(await page.textContent('#rhythmPopup') !== 'もう少し！', 'はんていの 文字は 出さない');
     await waitDone(page); await page.waitForTimeout(300);
-    ok(await page.$eval('#completionModal', e => e.style.display) === 'flex' && await page.textContent('#modalTitle') === 'もういちど ちょうせん！', 'おしい！が あると もういちど');
+    ok(await page.$eval('#completionModal', e => e.style.display) === 'flex' && await page.textContent('#modalTitle') === 'もういちど ちょうせん！', '入りの ミスが あると もういちど');
     const acc23 = await page.evaluate(() => rhythm.run.accuracy);
     ok(acc23 > 0 && acc23 < 100 && /せいかくさ \d+%/.test((await page.textContent('#clearTime')).replace(/\s+/g, ' ')), `けっかは せいかくさ（${acc23}%）`);
-    ok(/休符まで おしつづけた|音符より おおく おした/.test(await page.textContent('#bestTime')), `ことば（${await page.textContent('#bestTime')}）`);
+    ok(/休符で おした/.test(await page.textContent('#bestTime')), `ことば（${await page.textContent('#bestTime')}）`);
     const d = await page.evaluate(() => JSON.parse(localStorage.getItem('rhythm_coins_5')));
-    ok(d.length === 3, `おしい！が あると ドロップなし（${d.length}）`);
+    const out23 = await page.evaluate(() => rhythm.run.outcome);
+    ok((out23 === 'gray' && acc23 >= 70 && d.length === 4 && d[3].image === '/img/Nmaru.png') || (out23 === 'none' && acc23 < 70 && d.length === 3),
+      `入りの ミス 1こ：70% いじょうは はいいろ、ないと なし（${out23}・${acc23}%・${d.length}）`);
     ok(await page.textContent('#completionModal button[onclick="retryLevel()"]') === 'もういちど おなじ もんだい', 'ボタンは「もういちど おなじ もんだい」');
     ok(errors().length === 0, `エラーなし ${errors().join(' / ')}`);
     await page.close();
@@ -2009,53 +2011,76 @@ async function answerAll(page) {
     await page.close();
   }
 
-  // 28. けっか：入りが ぜんぶ ぴったり → 金（長さが はんぶんに とどかない 音が 3こ いじょうなら ふつうの色）・つぎの もんだい。
-  //     ぴったりで ない 音が あると はいいろ・おなじ もんだい。スタンプは 入りが ぜんぶ ぴったりの とき だけ
+  // 28. けっか：ドロップは せいかくさで きめる。入りの ミス なし・90% いじょう → 金、80% いじょう → そのレベルの 色（つぎの もんだい・スタンプ）
+  //     入りの ミス 1こ まで・70% いじょう → はいいろ（おなじ もんだい）、それ いがい → なし（おなじ もんだい）
   {
     const { page, errors } = await openPage(browser, 'index.html#/rhythm', rhythmAll);
     await setBpm(page, 200);
     await page.click('.level-tab[data-group="quarter"]'); await page.waitForTimeout(100);
     await page.click('#level5'); await page.waitForTimeout(300);
-    const play = async (hold, lateFirst, extra = '') => {
+    // hold：音符の 長さの どれだけ おすか。extra：count（カウントで おす）・double（1つめで 2かい おす）・skip（1つめを おさない）
+    const play = async (hold, extra = '') => {
       const before = await page.evaluate(() => JSON.stringify(rhythm.run.bars));
       await page.click('#rhythmStart'); await page.waitForTimeout(100);
-      await page.evaluate(([hold, lateFirst, extra]) => {
+      await page.evaluate(([hold, extra]) => {
         const run = rhythm.run, off = rhythmOffset();
         // カウントの ところで おす（かぞえない）
         if (extra === 'count') { rhythmPress(run.start + 0.05 + off); rhythmRelease(run.start + 0.1 + off); }
         run.tl.targets.forEach((tg, i) => {
-          const d = lateFirst && i === 0 ? 0.12 : 0;
+          if (extra === 'skip' && i === 0) return;
           // 1つの 音符で 2かい おす（おしすぎ）
           if (extra === 'double' && i === 0) { rhythmPress(run.start + tg.t + off); rhythmRelease(run.start + tg.t + 0.01 + off); rhythmPress(run.start + tg.t + 0.02 + off); }
-          else rhythmPress(run.start + tg.t + off + d);
-          rhythmRelease(run.start + tg.t + (tg.end - tg.t) * hold + off + d);
+          else rhythmPress(run.start + tg.t + off);
+          rhythmRelease(run.start + tg.t + (tg.end - tg.t) * hold + off);
         });
-      }, [hold, lateFirst, extra]);
+      }, [hold, extra]);
       await waitDone(page); await page.waitForTimeout(300);
-      const out = { title: await page.textContent('#modalTitle'), text: await page.textContent('#bestTime'), short: await page.evaluate(() => rhythm.run.counts.short),
+      const out = { title: await page.textContent('#modalTitle'), text: await page.textContent('#bestTime'), outcome: await page.evaluate(() => rhythm.run.outcome),
         button: await page.textContent('#completionModal button[onclick="retryLevel()"]'),
         stamps: await page.evaluate(() => rhythmStamps(5).join(',')),
         acc: await page.evaluate(() => rhythm.run.accuracy), accText: (await page.textContent('#clearTime')).replace(/\s+/g, ' ').trim(),
-        drops: await page.evaluate(() => JSON.parse(localStorage.getItem('rhythm_coins_5')).map(d => d.image)) };
+        drops: await page.evaluate(() => JSON.parse(localStorage.getItem('rhythm_coins_5')).map(d => d.image)),
+        // おなじ もんだいを もういちど か（rhythm.next。あたらしい もんだいが たまたま おなじ ならびに なる ことも ある ので、がくふでは くらべない）
+        next: await page.evaluate(() => !!rhythm.next) };
       await page.click('#completionModal button[onclick="retryLevel()"]'); await page.waitForTimeout(300);
-      out.same = await page.evaluate(() => JSON.stringify(rhythm.run.bars)) === before;
+      out.same = out.next && await page.evaluate(() => JSON.stringify(rhythm.run.bars)) === before;
       out.drop = out.drops[out.drops.length - 1]; out.n = out.drops.length; delete out.drops;
       return out;
     };
-    const gray = await play(0.8, true);
-    ok(gray.drop === '/img/Nmaru.png' && gray.n === 4 && gray.title === 'もういちど ちょうせん！' && gray.button === 'もういちど おなじ もんだい' && gray.same && gray.stamps === '',
-      `ずれが あると はいいろ・おなじ もんだい・スタンプなし（${JSON.stringify(gray)}）`);
-    const normal = await play(0.3, false);
-    ok(normal.short >= 3 && normal.drop === '/img/Bmaru.png' && normal.n === 5 && normal.button === 'つぎの もんだい' && normal.stamps === '200' && normal.text.includes('のばすと'),
-      `入りは ぴったり・長さ たりない 3こ いじょうで ふつうの色・スタンプ（${JSON.stringify(normal)}）`);
-    ok(!normal.same, 'つぎは あたらしい もんだい');
-    const many = await play(0.8, false, 'double');
-    ok(many.n === 5 && many.title === 'もういちど ちょうせん！' && many.same && many.text.includes('音符より おおく おした'),
-      `入りが ぴったりでも 音符より おおく おすと ドロップなし・おなじ もんだい（${JSON.stringify(many)}）`);
-    const half = await play(0.6, false, 'count');
-    ok(half.short === 0 && half.drop === '/img/Gmaru.png' && half.n === 6, `入りが ぜんぶ ぴったりなら ゲージが いっぱいで なくても 金・カウントで おしたのは かぞえない（${JSON.stringify(half)}）`);
+    const short = await play(0.3);
+    ok(short.outcome === 'none' && short.acc < 70 && short.n === 3 && short.title === 'もういちど ちょうせん！' && short.button === 'もういちど おなじ もんだい' && short.same && short.stamps === '',
+      `入りが ぴったりでも 長さが みじかすぎると 70% に とどかず なし・おなじ もんだい（${JSON.stringify(short)}）`);
+    const normal = await play(0.4);
+    ok(normal.outcome === 'normal' && normal.acc >= 80 && normal.acc < 90 && normal.drop === '/img/Bmaru.png' && normal.n === 4 && normal.button === 'つぎの もんだい' && normal.stamps === '200' && !normal.same && normal.text.includes('90%'),
+      `入りの ミス なし・80% いじょうで ふつうの色・スタンプ・つぎの もんだい（${JSON.stringify(normal)}）`);
+    const gray = await play(0.8, 'skip');
+    ok(gray.outcome === 'gray' && gray.acc >= 70 && gray.drop === '/img/Nmaru.png' && gray.n === 5 && gray.title === 'もういちど ちょうせん！' && gray.same && gray.stamps === '200',
+      `入りの ミス 1こ・70% いじょうで はいいろ・おなじ もんだい・スタンプなし（${JSON.stringify(gray)}）`);
+    const half = await play(0.6, 'count');
+    ok(half.outcome === 'gold' && half.drop === '/img/Gmaru.png' && half.n === 6 && half.stamps === '200,240', `入りの ミス なし・90% いじょうで 金（ゲージ 75% いじょうで 長さ まんてん）・カウントで おしたのは かぞえない（${JSON.stringify(half)}）`);
     ok(half.acc === 100 && half.accText === 'せいかくさ 100%', `けっかは せいかくさ：ぜんぶ ぴったり・ゲージ 75% いじょうなら 100%（${half.accText}）`);
-    ok(gray.acc < 100 && normal.acc < 100 && many.acc < 100 && gray.acc > 50 && normal.acc > 50, `ずれ・長さ たりない・おしすぎは 100% に ならない（${gray.acc}・${normal.acc}・${many.acc}）`);
+    const many = await play(0.8, 'double');
+    ok(many.acc < 100 && many.outcome !== 'none', `おしすぎは せいかくさが へる（${many.acc}%・${many.outcome}）`);
+    // せいかくさの けいさん：音符は 入り はんぶん＋長さ はんぶん（長さは はんぶん まで おせば まんてん、みじかいと 2じょうで へる）。休符の ミスは わる 数が ふえる
+    const acc = await page.evaluate(() => {
+      const tg = (result, held, checkLen = true) => ({ result, checkLen, gauge: rhythmGauge({}, held) });
+      const run = (targets, rests = [], presses = targets.length) => rhythmAccuracy({ tl: { targets, rests }, counts: { presses } });
+      const all = held => run(Array.from({ length: 8 }, () => tg('perfect', held)));
+      return {
+        full: all(0.9), half: all(0.5), p30: all(0.3), p10: all(0.1),
+        good: run([tg('good', 0.9), tg('perfect', 0.9)]), star: run([tg('perfect', 0, false), tg('miss', 0, false)]),
+        rest: run([tg('perfect', 0.9), tg('perfect', 0.9)], [{ missed: true }, {}]), extra: run([tg('perfect', 0.9)], [], 2),
+      };
+    });
+    ok(acc.full === 100 && acc.half === 100 && acc.p30 === 68 && acc.p10 === 52, `入りが ぴったりでも 長さが みじかいと ひくく（はんぶん 100・3わり ${acc.p30}・1わり ${acc.p10}）`);
+    ok(acc.good === 87 && acc.star === 50 && acc.rest === 66 && acc.extra === 50, `いいね・★・休符の ミス・おしすぎ（${JSON.stringify(acc)}）`);
+    // ドロップの きめかた（入りの ミスの 数・せいかくさ）
+    const grades = await page.evaluate(() => [[0, 95], [0, 90], [0, 89], [0, 80], [0, 79], [1, 95], [1, 70], [1, 69], [2, 99]].map(([m, a]) => {
+      const save = rhythmAccuracy; window.rhythmAccuracy = () => a; problemState.levelMistakes = m;
+      const o = rhythmOutcome(rhythm.run); window.rhythmAccuracy = save; return o;
+    }).join(','));
+    ok(grades === 'gold,gold,normal,normal,gray,gray,gray,none,none', `ドロップの きめかた（${grades}）`);
+    ok(await page.$eval('#completionModal .drill-only', e => getComputedStyle(e).display) === 'none', 'リズムの けっかには「おめでとう！」を 出さない');
     ok(errors().length === 0, `エラーなし ${errors().join(' / ')}`);
     await page.close();
   }

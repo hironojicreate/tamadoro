@@ -9,7 +9,7 @@
 //   どこを おしても いい（画面の どこでも・パソコンの スペースキーなど）
 //   ぴったり（±0.10びょう）・いいね（±0.18びょう）・もう少し！（長さの はんぶん まで おさないで はなした）・おしい！（休符まで おしつづけた）
 //   ミス（おさなかった・休符で あたらしく おした）
-//   入りが ぜんぶ ぴったりなら 金の ドロップで つぎの もんだい。ずれが あれば はいいろの ドロップで おなじ もんだいを もういちど（rhythmFinish）
+//   おわったら せいかくさ（%。rhythmAccuracy）を 出し、ドロップは せいかくさと 入りの ミスで きめる（RHYTHM_GRADES：金・そのレベルの 色 は つぎの もんだい、はいいろ・なし は おなじ もんだい）
 //   はんていは 文字で 出さず、色で 見せる（ぴったりは 金色＋キラッと ★、いいね みどり、もう少し！・おしい！ オレンジ、ミス はいいろ・休符は 赤）
 //   1しょうせつの 入りが ぜんぶ ぴったりなら 金の ドロップが とぶ
 //   はやさの スタンプ：tempos の ある レベルは はやさを えらべる。クリアした はやさに スタンプ（はくは ♩=60・80・120 ぜんぶで つぎへ）
@@ -1257,13 +1257,18 @@ function rhythmFlash(kind) {
 
 // ---------- おわり ----------
 
-// おわり：けっかで ドロップと つぎを きめる（RHYTHM_OUTCOMES）
-//   gold   入りが ぜんぶ ぴったり → 金。つぎの もんだい
-//   normal 入りが ぜんぶ ぴったり、でも 長さの はんぶん まで おさない 音符が RHYTHM_SHORT_LIMIT こ いじょう → そのレベルの 色。つぎの もんだい
-//   gray   ぴったりで ない 入りが ある（いいね・おせなかった・休符で おした）→ はいいろ。おなじ もんだいを もういちど
-//   none   休符まで おしつづけた（おしい！）・ミスが maxMistakes こ いじょう → ドロップ なし。おなじ もんだいを もういちど
+// おわり：せいかくさ（rhythmAccuracy）と 入りの ミスで ドロップと つぎを きめる（Ver.6.3.104〜）
+//   入りの ミス ＝ おせなかった 音符 ＋ 休符で おした（problemState.levelMistakes。いいね・おしい！・もう少し！は ミスでは ない）
+//   gold   入りの ミス 0・せいかくさ 90% いじょう → 金。つぎの もんだい
+//   normal 入りの ミス 0・せいかくさ 80% いじょう → そのレベルの 色。つぎの もんだい
+//   gray   入りの ミス 1こ まで・せいかくさ 70% いじょう → はいいろ（べた塗り）。おなじ もんだいを もういちど
+//   none   それ いがい → ドロップ なし。おなじ もんだいを もういちど
 //   はやさの スタンプは gold・normal の とき
-const RHYTHM_SHORT_LIMIT = 3;
+const RHYTHM_GRADES = [
+    { outcome: 'gold', maxMisses: 0, minAccuracy: 90 },
+    { outcome: 'normal', maxMisses: 0, minAccuracy: 80 },
+    { outcome: 'gray', maxMisses: 1, minAccuracy: 70 },
+];
 const RHYTHM_GRAY = '/img/Nmaru.png';
 
 // おしすぎ：音符（タイで つないだ 音は 1つ）より おおく おした
@@ -1273,20 +1278,27 @@ function rhythmTooMany(run) {
 
 function rhythmOutcome(run) {
     const misses = problemState.levelMistakes;
-    if (misses >= currentMode.maxMistakes || run.counts.late > 0 || rhythmTooMany(run)) return 'none';
-    if (misses > 0 || run.tl.targets.some(tg => tg.result !== 'perfect')) return 'gray';
-    if (run.counts.short >= RHYTHM_SHORT_LIMIT) return 'normal';
-    return 'gold';
+    const accuracy = rhythmAccuracy(run);
+    const grade = RHYTHM_GRADES.find(g => misses <= g.maxMisses && accuracy >= g.minAccuracy);
+    return grade ? grade.outcome : 'none';
 }
 
 // せいかくさ（0〜100%）：がくふを どれだけ せいかくに えんそう できたか
-//   音符 1こ ＝ 1てん：入り（ぴったり 1・いいね 0.5・ミス 0）。長さを 見る 音符は 入り 7わり ＋ 長さ 3わり
-//     長さは ゲージが 75%（RHYTHM_PASS）に とどけば まんてん、とどかなければ その わりあい
-//   休符 1こ ＝ 1てん：休めたら 1。休符で おした・まえの 音を 休符まで のばした（休めなかった）ら 0
-//   音符より おおく おした ぶんは、1かい 1てんの ひきわけ（わる 数が ふえる）
+//   音符 1こ ＝ 1てん
+//     入り：ぴったり 1・いいね 0.5・ミス 0
+//     長さを 見る 音符（8ぶ いじょう）は 入り はんぶん ＋ 長さ はんぶん
+//       長さは、音符の 長さの はんぶん（ゲージ 75%）まで おせば まんてん。それより みじかいと きびしく へる
+//       （はんぶんまでの どこまで おしたか を 2じょう：3わりで 0.36、2わりで 0.16）
+//   休符は てんに しない。休符で おした・休めなかった（まえの 音を のばしすぎた）ら 1こに つき わる 数が 1 ふえる
+//   音符より おおく おした ぶんも、1かいに つき わる 数が 1 ふえる
 //   ぜんぶ ぴったり・長さ OK・休符も 休めた ときだけ 100%
 const RHYTHM_ENTRY_SCORE = { perfect: 1, good: 0.5, miss: 0 };
-const RHYTHM_LEN_SHARE = 0.3;
+const RHYTHM_LEN_SHARE = 0.5;
+
+function rhythmLengthScore(tg) {
+    const reach = Math.min(1, (tg.gauge || 0) / RHYTHM_PASS); // 1 ＝ 長さの はんぶん まで おした
+    return reach * reach;
+}
 
 function rhythmAccuracy(run) {
     const tl = run.tl;
@@ -1294,18 +1306,15 @@ function rhythmAccuracy(run) {
     let total = 0;
     tl.targets.forEach(tg => {
         const entry = RHYTHM_ENTRY_SCORE[tg.result] || 0;
-        const len = entry > 0 ? Math.min(1, (tg.gauge || 0) / RHYTHM_PASS) : 0;
+        const len = entry > 0 ? rhythmLengthScore(tg) : 0;
         score += tg.checkLen ? entry * (1 - RHYTHM_LEN_SHARE) + len * RHYTHM_LEN_SHARE : entry;
         total += 1;
     });
-    tl.rests.forEach(r => {
-        score += r.missed || r.invaded ? 0 : 1;
-        total += 1;
-    });
+    total += tl.rests.filter(r => r.missed || r.invaded).length;
     total += Math.max(0, run.counts.presses - tl.targets.length);
     if (!total) return 100;
-    const pct = Math.floor((score / total) * 100 + 1e-9);
-    return score >= total - 1e-9 ? 100 : Math.min(99, pct);
+    if (score >= total - 1e-9) return 100;
+    return Math.min(99, Math.floor((score / total) * 100 + 1e-9));
 }
 
 function rhythmFinish() {
@@ -1344,6 +1353,7 @@ function rhythmFinish() {
         rhythm.next = null;
         drop = createRewardCoin(level, false); // ちょうせいは いつも そのレベルの色
     } else {
+        run.accuracy = rhythmAccuracy(run);
         outcome = rhythmOutcome(run);
         run.outcome = outcome;
         const same = outcome === 'gray' || outcome === 'none';
@@ -1351,15 +1361,18 @@ function rhythmFinish() {
         rhythm.next = same ? { level, bars: run.bars, backingBars: run.backingBars, bpm: run.bpm, flood: run.flood } : null;
         document.getElementById('modalTitle').textContent = same ? 'もういちど ちょうせん！' : currentMode.texts.clearTitle(level);
         // けっかの 画面は せいかくさ（%）を 大きく。こまかい かずは のせない（見ない ので）
-        run.accuracy = rhythmAccuracy(run);
         document.getElementById('clearTime').innerHTML = `<span class="rhythm-accuracy-label">せいかくさ</span> <span class="rhythm-accuracy">${run.accuracy}<small>%</small></span>`;
+        // ひとこと：つぎに なにを すれば いいか（いちばん 大きい りゆう を 1つ）
+        const why = misses > 0 ? (misses === 1 ? 'おせなかった 音か、休符で おした ところが あったよ' : '入りの ミスが おおかったよ')
+            : late > 0 ? '休符まで のばした ところが あったよ（オレンジの 休符）'
+            : rhythmTooMany(run) ? `音符より おおく おしたよ（音符 ${targets.length}こ・おした ${run.counts.presses}かい）`
+            : run.counts.short > 0 ? '音を もっと のばしてみよう'
+            : 'ずれた ところが あったよ';
         const notes = {
-            gold: 'ぜんぶ ぴったり！ 金の ドロップ',
-            normal: 'ぜんぶ ぴったり！ 音を もっと のばすと 金の ドロップ',
-            gray: 'ずれた ところが あったよ。おなじ もんだいを もういちど',
-            none: rhythmTooMany(run) ? `音符より おおく おしたよ（音符 ${targets.length}こ・おした ${run.counts.presses}かい）。おなじ もんだいを もういちど`
-                : late > 0 ? '休符まで おしつづけた ところが あったよ。おなじ もんだいを もういちど'
-                : 'ミスが おおかったよ。おなじ もんだいを もういちど',
+            gold: 'すごい！ 金の ドロップ',
+            normal: `あと すこし！ 90% で 金の ドロップ。${why}`,
+            gray: `${why}。おなじ もんだいを もういちど`,
+            none: `${why}。おなじ もんだいを もういちど`,
         };
         const stamp = same ? '' : rhythmGiveStamp(level, run.bpm);
         document.getElementById('bestTime').textContent = stamp ? `${stamp}　${notes[outcome]}` : notes[outcome];
