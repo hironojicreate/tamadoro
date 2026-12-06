@@ -1063,6 +1063,12 @@ html[data-mode="rhythm"] #mistakeModal {
     overflow-y: auto;
 }
 
+/* リズムの けっかは がくふの 下に 出す（色の のこった がくふで、どこが ずれたか 見られるように。うしろも うすく） */
+html[data-mode="rhythm"] #completionModal {
+    padding-top: calc(12vh + var(--rh-stage-h) + 6px);
+    background-color: rgba(0, 0, 0, 0.12) !important;
+}
+
 html[data-mode="keys"] .reward-coin,
 html[data-mode="black"] .reward-coin,
 html[data-mode="notes"] .reward-coin,
@@ -1538,8 +1544,11 @@ html[data-mode="rhythm"] .reward-coin {
 
 /* がくふ（4しょうせつ ぜんぶ。2しょうせつ × 2行。はばに 合わせて ちぢむ）
    高さは がくふ しだい。下の ことば・ボタンは --rh-stage-h（js の rhythmMeasureStage）で その 下に ならべる */
-#rhythmScreen {
+html {
     --rh-stage-h: 400px;
+}
+
+#rhythmScreen {
     --rh-pad-top: calc(12vh + var(--rh-stage-h) + 180px); /* たいこは ボタンの 下 */
 }
 
@@ -1650,7 +1659,7 @@ html[data-mode="rhythm"] .reward-coin {
 .rh-fill.full { fill: #e1a500; }
 
 /* よみがな：はじめの 2しょうせつ だけ・なし */
-.rhythm-lane.syl-first2 .rh-kana.rh-later,
+.rhythm-lane.syl-first .rh-kana.rh-later,
 .rhythm-lane.syl-none .rh-kana { display: none; }
 
 /* うしろで 鳴る リズム（つられない） */
@@ -1664,6 +1673,17 @@ html[data-mode="rhythm"] .reward-coin {
 .rh-note.miss { color: #b2bec3; }
 .rh-note.short,
 .rh-note.late { color: #e67e22; }
+
+/* けっかの せいかくさ（%） */
+html[data-mode="rhythm"] #clearTime .rhythm-accuracy-label { font-weight: 900; color: #7b241c; }
+html[data-mode="rhythm"] #clearTime .rhythm-accuracy {
+    font-family: 'M PLUS Rounded 1c', sans-serif;
+    font-weight: 900;
+    font-size: 2.6em;
+    line-height: 1.1;
+    color: #e67e22;
+}
+html[data-mode="rhythm"] #clearTime .rhythm-accuracy small { font-size: 0.5em; }
 .rh-head { fill: currentColor; }
 .rh-stem { stroke: currentColor; }
 .rh-dot { fill: currentColor; }
@@ -1671,6 +1691,9 @@ html[data-mode="rhythm"] .reward-coin {
 .rh-note.hollow .rh-head { fill: #fff; stroke: currentColor; }
 .rh-restmark.miss .rh-rest { stroke: #e74c3c; }
 .rh-restmark.miss .rh-rest-fill { fill: #e74c3c; }
+/* 休符を 休めなかった（まえの 音を 休符まで のばした ＝ おしい！）：休符も オレンジ */
+.rh-restmark.late .rh-rest { stroke: #e67e22; }
+.rh-restmark.late .rh-rest-fill { fill: #e67e22; }
 
 /* たての せん（いまの 拍。拍ごとに 1つずつ すすむ。音符の うしろ）
    はじめの カウントの あいだは 1拍めで うすく まつ（wait）。おわったら けす（hide） */
