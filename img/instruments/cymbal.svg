@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+<!-- シンバル（タマドロ リズムの 楽器。じぶんで かいた アイコン） -->
+<path d="M32 30 V 60 M22 60 L 32 52 L 42 60" stroke="#6b7785" stroke-width="2.4" fill="none" stroke-linecap="round"/>
+<ellipse cx="32" cy="24" rx="27" ry="9" fill="#f0c040" stroke="#9c6b0c" stroke-width="1.4"/>
+<ellipse cx="32" cy="22" rx="6" ry="2.6" fill="#d9a520" stroke="#9c6b0c" stroke-width="1"/>
+<path d="M12 24 q 20 6 40 0" fill="none" stroke="#fff3c4" stroke-width="1.2" opacity=".8"/>
+<path d="M8 10 l4 4 M56 10 l-4 4 M32 5 v4" stroke="#e67e22" stroke-width="2" stroke-linecap="round"/>
+</svg>

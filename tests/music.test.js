@@ -2136,6 +2136,123 @@ async function answerAll(page) {
     await page.close();
   }
 
+  // 29-4. 楽器（段4）：レベル選びの したに「がっき」（いつもの 音＋3つ）。ひらいた まとまりの 楽器から 引く・タブで 引きなおす・
+  //       えらんだ 楽器は のこる。おした 音・おてほんが その 楽器に。2分音符 いじょうで トレモロ（する 楽器だけ）。ちょうせいは いつもの 音
+  {
+    // まだ はくも ひらいて いない：楽器は 出さない
+    {
+      const { page, errors } = await openPage(browser, 'index.html#/rhythm', { ...rhythmStore });
+      ok(!(await page.$('#rhythmInstruments')), 'はじめ（ちょうせい だけ）は 楽器を 出さない');
+      ok(errors().length === 0, `エラーなし ${errors().join(' / ')}`);
+      await page.close();
+    }
+    // はく だけ ひらいた：はくの 楽器から 3つ
+    {
+      const { page, errors } = await openPage(browser, 'index.html#/rhythm', { ...rhythmStore, rhythm_coins_1: JSON.stringify([{ image: '/img/Lmaru.png' }]) });
+      const r = await page.evaluate(() => ({ pool: rhythmInstrumentPool().join(','), shown: [...document.querySelectorAll('#rhythmInstruments .rh-inst')].map(b => b.dataset.inst) }));
+      ok(r.pool === 'claves,maracas,snare,cymbal' && r.shown.length === 4 && r.shown[0] === '' && r.shown.slice(1).every(id => r.pool.split(',').includes(id)),
+        `はく だけ ひらくと はくの 楽器から 3つ（${JSON.stringify(r)}）`);
+      ok(errors().length === 0, `エラーなし ${errors().join(' / ')}`);
+      await page.close();
+    }
+    const { page, errors } = await openPage(browser, 'index.html#/rhythm', rhythmAll);
+    const pick = () => page.evaluate(() => [...document.querySelectorAll('#rhythmInstruments .rh-inst')].map(b => (b.classList.contains('on') ? '*' : '') + b.dataset.inst));
+    const first = await pick();
+    const icons = await page.evaluate(() => [...document.querySelectorAll('#rhythmInstruments .rh-inst img')].every(img => img.complete && img.naturalWidth > 0));
+    ok(first.length === 4 && first[0] === '*' && icons, `いつもの 音（えらんで ある）＋ 楽器 3つ・絵が 出る（${first.join(',')}）`);
+    const all = await page.evaluate(() => rhythmInstrumentPool().length);
+    ok(all === 19 && await page.evaluate(() => Object.values(MODES.rhythm.instruments).flat().every(id => TamaSound.INSTRUMENTS[id])), `ぜんぶ ひらくと 19この 楽器（${all}）`);
+    // タブを かえると 引きなおす
+    const seen = new Set();
+    for (const g of ['beat', 'quarter', 'eighth', 'meter', 'more', 'beat', 'quarter', 'eighth', 'meter', 'more']) {
+      await page.click(`.level-tab[data-group="${g}"]`); await page.waitForTimeout(30);
+      (await pick()).slice(1).forEach(id => seen.add(id));
+    }
+    ok(seen.size > 3, `タブを かえるたびに 引きなおす（${seen.size}しゅるい 出た）`);
+    // えらぶと ためしに 鳴る・えらんだ 楽器は 引きなおしても のこる
+    await page.evaluate(() => { window.instNotes = []; const f = TamaSound.instrumentNote.bind(TamaSound); TamaSound.instrumentNote = (id, when, sec, o = {}) => { window.instNotes.push({ id, sec, roll: !!o.roll }); return f(id, when, sec, o); }; });
+    const chosen = (await pick())[2];
+    await page.click(`#rhythmInstruments .rh-inst[data-inst="${chosen}"]`); await page.waitForTimeout(50);
+    ok(await page.evaluate(() => rhythm.instrument) === chosen && await page.evaluate(() => window.instNotes.length === 1 && window.instNotes[0].id === rhythm.instrument), `えらぶと その 楽器が ためしに 鳴る（${chosen}）`);
+    let kept = true;
+    for (const g of ['beat', 'more', 'eighth', 'quarter', 'meter']) {
+      await page.click(`.level-tab[data-group="${g}"]`); await page.waitForTimeout(30);
+      const now = await pick();
+      if (!now.includes('*' + chosen) || now.filter(x => x.startsWith('*')).length !== 1) kept = false;
+    }
+    ok(kept, 'えらんだ 楽器は タブを かえても のこる');
+    // ターアー（2分音符）を スネアで：2分音符は トレモロ、4分音符は 1かい
+    await page.evaluate(() => rhythmPickInstrument('snare'));
+    await setBpm(page, 120);
+    await page.click('.level-tab[data-group="quarter"]'); await page.waitForTimeout(50);
+    await page.click('#level6'); await page.waitForTimeout(300);
+    await page.evaluate(() => { window.instNotes = []; });
+    await page.click('#rhythmDemo'); await page.waitForTimeout(100);
+    const demo = await page.evaluate(() => {
+      const tgs = rhythm.run.tl.targets;
+      return { n: window.instNotes.length, targets: tgs.length, snare: window.instNotes.every(x => x.id === 'snare'),
+        roll: window.instNotes.map(x => x.roll).join() === tgs.map(tg => tg.ticks >= 24).join(), anyRoll: tgs.some(tg => tg.ticks >= 24) };
+    });
+    ok(demo.n === demo.targets && demo.snare && demo.roll && demo.anyRoll, `おてほんも その 楽器・2分音符は トレモロ（${JSON.stringify(demo)}）`);
+    await waitDone(page); await page.waitForTimeout(200);
+    await page.click('#rhythmStart'); await page.waitForTimeout(100);
+    const play = await page.evaluate(() => {
+      const starts = [];
+      const f = TamaSound.instrumentStart.bind(TamaSound);
+      TamaSound.instrumentStart = (id, o = {}) => { starts.push({ id, roll: !!o.roll }); return f(id, o); };
+      const run = rhythm.run, off = rhythmOffset(), tgs = run.tl.targets;
+      const half = tgs.find(tg => tg.ticks >= 24), quarter = tgs.find(tg => tg.ticks === 12);
+      const press = tg => { rhythmPress(run.start + tg.t + off); rhythmRelease(run.start + tg.t + 0.1 + off); };
+      if (quarter) press(quarter);
+      press(half);
+      return { starts, quarter: !!quarter, drum: rhythm.tone === null };
+    });
+    ok(play.starts.length === (play.quarter ? 2 : 1) && play.starts.every(x => x.id === 'snare') && play.starts[play.starts.length - 1].roll && (!play.quarter || !play.starts[0].roll),
+      `おした 音も その 楽器・2分音符は トレモロ、4分音符は 1かい（${JSON.stringify(play)}）`);
+    await page.evaluate(() => rhythmStopLevel && rhythmStopLevel());
+    ok(errors().length === 0, `エラーなし ${errors().join(' / ')}`);
+    await page.close();
+  }
+  // 29-5. 楽器の 音：ぜんぶ 鳴らしても エラーに ならない（おしている あいだ・予約・トレモロ）。ちょうせいは いつもの 音
+  {
+    const { page, errors } = await openPage(browser, 'index.html#/rhythm', rhythmAll);
+    const r = await page.evaluate(async () => {
+      TamaSound.unlock();
+      const bad = [];
+      for (const [id, spec] of Object.entries(TamaSound.INSTRUMENTS)) {
+        try {
+          const now = TamaSound.now();
+          TamaSound.instrumentNote(id, now + 0.01, 0.3);
+          TamaSound.instrumentNote(id, now + 0.01, 0.6, { roll: true });
+          const held = TamaSound.instrumentStart(id, { roll: true });
+          await new Promise(res => setTimeout(res, 60));
+          held.release();
+          if (!spec.name || !(spec.voice ? TamaSound.INSTRUMENT_VOICES[spec.voice] : spec.hit)) bad.push(id + ' 中身');
+        } catch (e) { bad.push(`${id} ${e.message}`); }
+      }
+      // トレモロ する 楽器（シロフォン・スネア・マラカス）。グロッケン・チェレスタ・クラベス・シンバルは しない
+      const rolls = Object.entries(TamaSound.INSTRUMENTS).filter(([, s]) => s.roll).map(([id]) => id).sort().join(',');
+      return { bad, rolls, count: Object.keys(TamaSound.INSTRUMENTS).length, voicesKept: !Object.keys(TamaSound.INSTRUMENT_VOICES).some(v => TamaSound.VOICES[v]) };
+    });
+    ok(r.bad.length === 0 && r.count === 19, `楽器 19こ ぜんぶ 鳴る（${r.bad.join(' / ')}）`);
+    ok(r.rolls === 'maracas,snare,xylophone', `トレモロ する のは シロフォン・スネア・マラカス（${r.rolls}）`);
+    ok(r.voicesKept, '楽器の 音色は きょくふう の 音色（VOICES）と わけて ある');
+    // ちょうせいは いつもの 音
+    await page.evaluate(() => rhythmPickInstrument('trumpet'));
+    await page.click('.level-tab[data-group="prep"]'); await page.waitForTimeout(50);
+    await page.click('#level1'); await page.waitForTimeout(300);
+    await page.click('#rhythmStart'); await page.waitForTimeout(100);
+    const cal = await page.evaluate(() => {
+      let n = 0; const f = TamaSound.instrumentStart.bind(TamaSound);
+      TamaSound.instrumentStart = (id, o) => { n++; return f(id, o); };
+      rhythmPress(TamaSound.now()); rhythmRelease(TamaSound.now() + 0.05);
+      return n;
+    });
+    ok(cal === 0, `ちょうせいは 楽器を えらんでも いつもの 音（${cal}）`);
+    ok(errors().length === 0, `エラーなし ${errors().join(' / ')}`);
+    await page.close();
+  }
+
   // 8. タマのきろく：けんばんの タブは まだ出さない（びんには ドロップが入る）
   {
     const { page, errors } = await openPage(browser, 'index.html#/records/keys', unlockAll);

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+<!-- スネアドラム（タマドロ リズムの 楽器。じぶんで かいた アイコン） -->
+<path d="M8 30 V 48 C 8 54 56 54 56 48 V 30" fill="#e74c3c" stroke="#922b21" stroke-width="1.4"/>
+<g stroke="#c9d1d9" stroke-width="2"><path d="M14 33 V 50 M24 35 V 52 M40 35 V 52 M50 33 V 50"/></g>
+<ellipse cx="32" cy="30" rx="24" ry="7" fill="#fbfcfc" stroke="#6b7785" stroke-width="1.6"/>
+<path d="M14 8 L 34 28 M50 6 L 30 27" stroke="#6e3f16" stroke-width="2.4" stroke-linecap="round"/>
+</svg>

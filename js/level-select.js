@@ -251,6 +251,7 @@ function refreshLevelTabs() {
     document.querySelectorAll('.select-level-buttons .level-pair[data-group]').forEach(pair => {
         pair.style.display = pair.dataset.group === levelTabs.selected ? '' : 'none';
     });
+    if (currentMode.onLevelTabs) currentMode.onLevelTabs(levelTabs.selected); // リズムの 楽器を 引きなおす など
 }
 
 

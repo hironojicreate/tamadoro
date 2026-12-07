@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+<!-- ファゴット（タマドロ リズムの 楽器。じぶんで かいた アイコン） -->
+<g transform="rotate(12 32 32)">
+  <rect x="27" y="8" width="10" height="52" rx="3" fill="#b9773a" stroke="#6e3f16" stroke-width="1.2"/>
+  <rect x="25.5" y="5" width="13" height="5" rx="1.5" fill="#f1e2c4" stroke="#6e3f16" stroke-width="1"/>
+  <path d="M28 40 C 18 40 16 34 14 28 C 13 25 11 24 9 24" fill="none" stroke="#6b7785" stroke-width="2" stroke-linecap="round"/>
+  <path d="M8 22 L 10 26" stroke="#d9b77a" stroke-width="2"/>
+  <g fill="#c9d1d9"><circle cx="32" cy="22" r="1.7"/><circle cx="32" cy="30" r="1.7"/><circle cx="32" cy="48" r="1.7"/></g>
+  <rect x="27" y="56" width="10" height="4" rx="1" fill="#6e3f16"/>
+</g>
+</svg>

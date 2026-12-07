@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+<!-- フルート（タマドロ リズムの 楽器。じぶんで かいた アイコン） -->
+<g transform="rotate(-25 32 32)">
+  <rect x="4" y="29" width="56" height="6" rx="3" fill="#c9d1d9" stroke="#6b7785" stroke-width="1.2"/>
+  <ellipse cx="13" cy="29.5" rx="2.6" ry="1.4" fill="#6b7785"/>
+  <g fill="#eef2f5" stroke="#6b7785" stroke-width="0.9"><circle cx="27" cy="32" r="2"/><circle cx="33" cy="32" r="2"/><circle cx="39" cy="32" r="2"/><circle cx="46" cy="32" r="2"/><circle cx="52" cy="32" r="2"/></g>
+</g>
+</svg>
