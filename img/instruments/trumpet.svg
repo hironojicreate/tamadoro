@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+<!-- トランペット（タマドロ リズムの 楽器。じぶんで かいた アイコン） -->
+<path d="M5 30 L 40 30 L 40 34 L 5 34 Z" fill="#e0a526" stroke="#9c6b0c" stroke-width="1"/>
+<path d="M40 31 C 48 30 54 24 60 20 L 60 44 C 54 40 48 34 40 33 Z" fill="#e0a526" stroke="#9c6b0c" stroke-width="1.2"/>
+<path d="M12 34 C 10 44 14 46 22 46 L 38 46 C 44 46 44 34 40 34" fill="none" stroke="#e0a526" stroke-width="3.2"/>
+<rect x="3" y="29" width="4" height="6" rx="1" fill="#9c6b0c"/>
+<g fill="#c9d1d9" stroke="#6b7785" stroke-width="0.8"><rect x="20" y="22" width="3.6" height="14" rx="1"/><rect x="25.5" y="22" width="3.6" height="14" rx="1"/><rect x="31" y="22" width="3.6" height="14" rx="1"/></g>
+<g fill="#eef2f5"><circle cx="21.8" cy="21" r="2.2"/><circle cx="27.3" cy="21" r="2.2"/><circle cx="32.8" cy="21" r="2.2"/></g>
+</svg>

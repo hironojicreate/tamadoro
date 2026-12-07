@@ -305,12 +305,71 @@ html[data-mode="rhythm"] .select-level-buttons button {
 .select-level-buttons .level-tabs .level-tab.on { background: #c0392b; color: #fff; }
 .select-level-buttons .level-tabs .level-tab.locked { opacity: 0.4; cursor: default; }
 
+/* リズムの 楽器（段4。js/engines/rhythm.js の rhythmRenderInstruments）：レベルの ボタンの した */
+.rhythm-instruments {
+    grid-column: 1 / -1;
+    justify-self: center;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 8px;
+    margin-top: 10px;
+    padding: 8px 12px;
+    border-radius: 18px;
+    background: rgba(255, 255, 255, 0.7);
+    border: 2px solid #f0c9a8;
+}
+.rhythm-instruments .rh-inst-label { font-weight: bold; color: #7b241c; font-size: 15px; margin-right: 2px; }
+.select-level-buttons .rhythm-instruments .rh-inst {
+    width: 92px;
+    white-space: nowrap;
+    height: auto;
+    padding: 5px 4px 4px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1px;
+    border-radius: 14px;
+    border: 3px solid #ecd3c0;
+    background: #fff;
+    color: #7b241c;
+    font-size: 12px;
+    font-weight: bold;
+    line-height: 1.2;
+    box-shadow: none;
+}
+.select-level-buttons .rhythm-instruments .rh-inst img { width: 40px; height: 40px; pointer-events: none; }
+.select-level-buttons .rhythm-instruments .rh-inst.on { border-color: #e67e22; background: #fff3e0; }
+.select-level-buttons .rhythm-instruments .rh-inst:hover { transform: scale(1.06); box-shadow: none; }
+
 /* スマホの はば：2れつ（ボタンの 文字が たてに おりかえさない ように） */
 @media (max-width: 600px) {
     html[data-mode="rhythm"] .select-level-buttons { grid-template-columns: repeat(2, 1fr); }
+    /* 楽器は ちいさく 1れつ（画面は スクロール しないので） */
+    .rhythm-instruments { flex-wrap: nowrap; gap: 4px; margin-top: 4px; padding: 3px 6px; }
+    .rhythm-instruments .rh-inst-label { font-size: 12px; writing-mode: vertical-rl; letter-spacing: 1px; margin: 0; }
+    html[data-mode="rhythm"] .select-level-buttons .rhythm-instruments .rh-inst { width: 72px; font-size: 9.5px; letter-spacing: -0.3px; white-space: nowrap; padding: 2px 1px; border-width: 2px; gap: 0; }
+    html[data-mode="rhythm"] .select-level-buttons .rhythm-instruments .rh-inst img { width: 28px; height: 28px; }
     html[data-mode="rhythm"] .select-level-buttons button { width: 40vw; padding: 6px 8px; font-size: 16px; }
     html[data-mode="rhythm"] .select-level-buttons .level-tabs .level-tab { width: auto; font-size: 13px; padding: 4px 9px; }
     html[data-mode="rhythm"] .select-level-buttons .comment { font-size: 13px; }
+}
+
+/* たての みじかい 画面：楽器を ちいさく */
+@media (max-height: 700px) {
+    .rhythm-instruments { margin-top: 4px; padding: 3px 8px; }
+    .select-level-buttons .rhythm-instruments .rh-inst { padding: 2px 2px 1px; font-size: 10.5px; gap: 0; }
+    .select-level-buttons .rhythm-instruments .rh-inst img { width: 28px; height: 28px; }
+}
+
+/* たての みじかい スマホ（iPhone SE など）：レベルの ボタンを ひくく して、楽器まで 画面に おさめる */
+@media (max-width: 600px) and (max-height: 760px) {
+    html[data-mode="rhythm"] .select-level-buttons { top: 20%; }
+    html[data-mode="rhythm"] .select-level-buttons button { height: 36px; }
+    html[data-mode="rhythm"] .select-level-buttons .coin-container { margin-top: 2px; }
+    html[data-mode="rhythm"] .select-level-buttons .coin-container img { width: 18px; height: 18px; }
+    html[data-mode="rhythm"] .select-level-buttons .rhythm-instruments .rh-inst span { display: none; }
 }
 
 html[data-mode="notes"] .select-level-buttons button,

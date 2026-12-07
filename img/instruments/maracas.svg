@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+<!-- マラカス（タマドロ リズムの 楽器。じぶんで かいた アイコン） -->
+<g transform="rotate(-22 22 34)"><ellipse cx="22" cy="22" rx="11" ry="13" fill="#e74c3c" stroke="#922b21" stroke-width="1.2"/>
+<path d="M14 18 q 8 -4 16 0 M13 25 q 9 4 18 0" stroke="#f9e79f" stroke-width="2" fill="none"/>
+<rect x="19.5" y="34" width="5" height="24" rx="2.5" fill="#b9773a" stroke="#6e3f16" stroke-width="1"/></g>
+<g transform="rotate(22 42 34)"><ellipse cx="42" cy="22" rx="11" ry="13" fill="#27ae60" stroke="#1e8449" stroke-width="1.2"/>
+<path d="M34 18 q 8 -4 16 0 M33 25 q 9 4 18 0" stroke="#f9e79f" stroke-width="2" fill="none"/>
+<rect x="39.5" y="34" width="5" height="24" rx="2.5" fill="#b9773a" stroke="#6e3f16" stroke-width="1"/></g>
+</svg>

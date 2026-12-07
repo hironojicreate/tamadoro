@@ -13,6 +13,7 @@
 //   はんていは 文字で 出さず、色で 見せる（ぴったりは 金色＋キラッと ★、いいね みどり、もう少し！・おしい！ オレンジ、ミス はいいろ・休符は 赤）
 //   1しょうせつの 入りが ぜんぶ ぴったりなら 金の ドロップが とぶ
 //   はやさの スタンプ：tempos の ある レベルは はやさを えらべる。クリアした はやさに スタンプ（はくは ♩=60・80・120 ぜんぶで つぎへ）
+//   楽器：レベル選びで えらぶと、おした 音・おてほんが その 楽器に なる（rhythmDrawInstruments。音は TamaSound.INSTRUMENTS）
 
 const RHYTHM_OFFSET_KEY = 'tamadoro.rhythm.offset'; // ずれの ちょうせいの けっか（秒。プラスは おそめに おす）
 
@@ -89,7 +90,99 @@ const rhythm = {
     tone: null,      // おしている あいだの 音
     tempoChoice: {}, // レベルごとに えらんだ はやさ（この あいだだけ おぼえる）
     next: null,      // つぎも おなじ もんだい（ずれが あった とき）：{ level, bars, backingBars, bpm }
+    instrument: null, // えらんだ 楽器（TamaSound.INSTRUMENTS の id。null は いつもの 音。この あいだだけ おぼえる）
+    shown: [],        // レベル選びに 出して いる 楽器
 };
+
+// ---------- 楽器（段4） ----------
+//   レベル選びの 下に「がっき」：いつもの 音 ＋ 楽器 3つ。タブを かえるたび（レベル選びに もどるたび）に 引きなおす
+//   出る 楽器は ひらいた まとまりの 楽器（MODES.rhythm.instruments）。えらんだ 楽器は 引きなおしても のこす
+//   のびる 楽器は おしている あいだ のびる。たたく 楽器は 1かい。シロフォン・スネア・マラカスは 2分音符 いじょうで トレモロ
+//   ちょうせいは いつも いつもの 音（ずれを はかる ため）
+const RHYTHM_INSTRUMENT_SHOW = 3;
+const RHYTHM_ROLL_TICKS = 24; // この 長さ（2分音符）いじょうの 音符で トレモロ
+const RHYTHM_INSTRUMENT_ICON = id => `img/instruments/${id || 'default'}.svg`;
+
+// ひらいた まとまりの 楽器（ならびは MODES.rhythm.instruments の じゅん）
+function rhythmInstrumentPool() {
+    const mode = MODES.rhythm;
+    const open = level => level === 1 || mode.isUnlocked(level);
+    return Object.entries(mode.instruments)
+        .filter(([group]) => mode.levels.some((def, i) => def.group === group && open(i + 1)))
+        .flatMap(([, ids]) => ids);
+}
+
+// 3つ 引く（えらんで いる 楽器は のこす）。ならびは プールの じゅん
+function rhythmDrawInstruments() {
+    const pool = rhythmInstrumentPool();
+    if (!pool.includes(rhythm.instrument)) rhythm.instrument = null;
+    const rest = pool.filter(id => id !== rhythm.instrument);
+    for (let i = rest.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [rest[i], rest[j]] = [rest[j], rest[i]];
+    }
+    const picks = (rhythm.instrument ? [rhythm.instrument] : []).concat(rest).slice(0, RHYTHM_INSTRUMENT_SHOW);
+    rhythm.shown = pool.filter(id => picks.includes(id));
+    rhythmRenderInstruments();
+}
+
+// レベル選びの「がっき」を つくりなおす（楽器が まだ ない ときは 出さない）
+function rhythmRenderInstruments() {
+    const container = document.querySelector('.select-level-buttons');
+    if (!container) return;
+    let box = document.getElementById('rhythmInstruments');
+    if (!rhythm.shown.length) {
+        if (box) box.remove();
+        return;
+    }
+    if (!box) {
+        box = document.createElement('div');
+        box.id = 'rhythmInstruments';
+        box.className = 'rhythm-instruments';
+        box.addEventListener('click', e => {
+            const button = e.target.closest('.rh-inst');
+            if (button) rhythmPickInstrument(button.dataset.inst || null);
+        });
+    }
+    container.appendChild(box); // いつも いちばん した
+    const item = id => {
+        const name = id ? TamaSound.INSTRUMENTS[id].name : 'いつもの 音';
+        return `<button type="button" class="rh-inst${(rhythm.instrument || null) === id ? ' on' : ''}" data-inst="${id || ''}" aria-pressed="${(rhythm.instrument || null) === id}">`
+            + `<img src="${RHYTHM_INSTRUMENT_ICON(id)}" alt=""><span>${name}</span></button>`;
+    };
+    box.innerHTML = '<span class="rh-inst-label">がっき</span>' + [null, ...rhythm.shown].map(item).join('');
+}
+
+// 楽器を えらぶ（ためしに 1かい 鳴らす）
+function rhythmPickInstrument(id) {
+    rhythm.instrument = id && TamaSound.INSTRUMENTS[id] ? id : null;
+    document.querySelectorAll('#rhythmInstruments .rh-inst').forEach(b => {
+        const on = (b.dataset.inst || null) === rhythm.instrument;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-pressed', on);
+    });
+    TamaSound.unlock();
+    const when = TamaSound.now() + 0.05;
+    if (rhythm.instrument) TamaSound.instrumentNote(rhythm.instrument, when, 0.45);
+    else TamaSound.tone(when, 0.45);
+}
+
+// いま つかう 楽器（ちょうせいは いつもの 音）
+function rhythmInstrumentOf(run) {
+    return run && run.def.calibrate ? null : rhythm.instrument;
+}
+
+// おした ときに トレモロ するか：いちばん ちかい 音符が 2分音符 いじょう
+function rhythmRollAt(run, heard) {
+    if (!run || run.phase !== 'play' || !run.start) return false;
+    const t = heard - run.start - rhythmOffset();
+    let best = null;
+    run.tl.targets.forEach(tg => {
+        if (tg.star || Math.abs(t - tg.t) > run.def.good) return;
+        if (!best || Math.abs(t - tg.t) < Math.abs(t - best.t)) best = tg;
+    });
+    return !!best && best.ticks >= RHYTHM_ROLL_TICKS;
+}
 
 // ---------- はやさの スタンプ ----------
 //   tamadoro.rhythm.stamps：{ v: dataVersion, levels: { '2': [80, 60] } }（dataVersion が ちがえば からっぽ）
@@ -927,8 +1020,13 @@ function rhythmBegin(phase) {
     run.tl.clicks.forEach(c => TamaSound.click(run.start + c.t, c.kind, run.bus));
     run.tl.backing.forEach(bk => TamaSound.tone(run.start + bk.t, (bk.end - bk.t) * 0.85, run.bus, 76, 0.22));
     if (phase === 'demo') {
+        const inst = rhythmInstrumentOf(run);
         run.tl.targets.forEach(tg => {
-            if (tg.star) TamaSound.drum(run.start + tg.t, run.bus);
+            if (inst) {
+                // ★ は みじかく。2分音符 いじょうは トレモロ（トレモロ する 楽器だけ）
+                TamaSound.instrumentNote(inst, run.start + tg.t, tg.star ? 0.2 : (tg.end - tg.t) * 0.92,
+                    { bus: run.bus, roll: !tg.star && tg.ticks >= RHYTHM_ROLL_TICKS });
+            } else if (tg.star) TamaSound.drum(run.start + tg.t, run.bus);
             else TamaSound.tone(run.start + tg.t, (tg.end - tg.t) * 0.92, run.bus);
         });
     }
@@ -1083,7 +1181,9 @@ function rhythmPress(heard) {
     const run = rhythm.run;
     if (!run || run.phase === 'done') return;
     rhythmStopTone();
-    if (run.def.beat) TamaSound.drum();
+    const inst = rhythmInstrumentOf(run);
+    if (inst) rhythm.tone = TamaSound.instrumentStart(inst, { roll: rhythmRollAt(run, heard) });
+    else if (run.def.beat) TamaSound.drum();
     else rhythm.tone = TamaSound.toneStart();
     const pad = document.getElementById('rhythmPad');
     pad.classList.remove('hit');

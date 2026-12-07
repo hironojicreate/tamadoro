@@ -11,6 +11,7 @@
 //   TamaSound.click・drum・heardTime  リズムの メトロノーム（ピッ）・たいこ・タップの 時刻（音の時計で）
 //   TamaSound.toneStart・tone   リズムの のびる 音（おしている あいだ・おてほん）
 //   TamaSound.applause()        拍手（マスタークラスの えんそうの おわり）
+//   TamaSound.instrumentStart・instrumentNote  リズムの 楽器（INSTRUMENTS。おしている あいだ・おてほん）
 
 const TamaSound = {
     MUTE_KEY: 'tamadoro.sound.muted',
@@ -267,7 +268,7 @@ const TamaSound = {
 
     // ピアノ いがいの 音色を 1つ 鳴らす（返り値の release() で はなす）
     synth(ctx, midi, name, { gain, when, bus, hold }) {
-        const spec = this.VOICES[name];
+        const spec = this.VOICES[name] || this.INSTRUMENT_VOICES[name];
         const t = ctx.currentTime + when;
         const freq = this.frequency(midi);
         const level = gain * (spec.level || 1);
@@ -357,6 +358,173 @@ const TamaSound = {
                 sources.forEach(source => source.stop(stop));
             },
         };
+    },
+
+    // ---------- リズムの 楽器（段4。js/engines/rhythm.js） ----------
+
+    // のびる 楽器の 音色（VOICES と おなじ かきかた。きょくふう では つかわないので わけて おく）
+    //   octave：倍音の もとを なんオクターブ ずらすか（パイプオルガンの 16'）
+    INSTRUMENT_VOICES: {
+        flute: { harmonics: [0, 1, 0.32, 0.1, 0.04, 0.02], attack: 0.07, sustain: 0.85, decay: 0.2, fade: null, release: 0.08, bright: 6, level: 0.5, vibrato: [5, 0.005], breath: 0.1 },
+        oboe: { harmonics: [0, 0.45, 0.85, 1, 0.7, 0.5, 0.38, 0.25, 0.16, 0.1, 0.06], attack: 0.03, sustain: 0.85, decay: 0.15, fade: null, release: 0.06, bright: 12, level: 0.92, vibrato: [5.5, 0.004] },
+        clarinet: { harmonics: [0, 1, 0.04, 0.55, 0.04, 0.32, 0.03, 0.18, 0.02, 0.1, 0.01, 0.05], attack: 0.04, sustain: 0.9, decay: 0.15, fade: null, release: 0.06, bright: 8, level: 0.51 },
+        bassoon: { harmonics: [0, 0.55, 1, 0.75, 0.55, 0.42, 0.3, 0.18, 0.1], attack: 0.05, sustain: 0.85, decay: 0.15, fade: null, release: 0.07, bright: 7, level: 0.83 },
+        horn: { harmonics: [0, 1, 0.55, 0.28, 0.14, 0.07, 0.03], attack: 0.08, sustain: 0.85, decay: 0.2, fade: null, release: 0.1, bright: 3.5, level: 0.56, vibrato: [4.8, 0.002], scoop: 0.15 },
+        trumpet: { harmonics: [0, 1, 0.9, 0.8, 0.68, 0.55, 0.42, 0.32, 0.22, 0.15, 0.1, 0.06], attack: 0.03, sustain: 0.8, decay: 0.12, fade: null, release: 0.06, bright: 14, level: 0.95, vibrato: [5.5, 0.003], scoop: 0.2 },
+        trombone: { harmonics: [0, 1, 0.85, 0.62, 0.45, 0.3, 0.2, 0.12, 0.07], attack: 0.05, sustain: 0.85, decay: 0.15, fade: null, release: 0.08, bright: 7, level: 0.74, scoop: 0.2 },
+        // パイプオルガン：1オクターブ 下を もとに した 倍音（16'＋8'＋4'＋…）
+        pipeorgan: { harmonics: [0, 0.55, 1, 0.25, 0.7, 0.1, 0.3, 0, 0.35, 0, 0.1, 0, 0.15], attack: 0.05, sustain: 0.95, decay: 0.1, fade: null, release: 0.18, bright: 14, level: 0.94, detune: 3, octave: -1 },
+        violin: { harmonics: [0, 1, 0.6, 0.45, 0.35, 0.28, 0.22, 0.17, 0.13, 0.1, 0.08, 0.06], attack: 0.07, sustain: 0.85, decay: 0.2, fade: null, release: 0.12, bright: 9, level: 1.02, detune: 5, vibrato: [5.8, 0.006] },
+        viola: { harmonics: [0, 1, 0.65, 0.5, 0.35, 0.25, 0.18, 0.12, 0.08], attack: 0.08, sustain: 0.85, decay: 0.2, fade: null, release: 0.14, bright: 6, level: 1.0, detune: 5, vibrato: [5.4, 0.005] },
+        cello: { harmonics: [0, 1, 0.7, 0.5, 0.35, 0.25, 0.16, 0.1, 0.06], attack: 0.09, sustain: 0.85, decay: 0.22, fade: null, release: 0.16, bright: 5, level: 1.03, detune: 4, vibrato: [5.0, 0.004] },
+        contrabass: { harmonics: [0, 1, 0.8, 0.55, 0.35, 0.2, 0.12, 0.06], attack: 0.1, sustain: 0.85, decay: 0.25, fade: null, release: 0.18, bright: 5, level: 0.84, detune: 3, vibrato: [4.6, 0.003] },
+    },
+
+    // 楽器（リズム 段4）。voice：のびる 楽器（INSTRUMENT_VOICES）（VOICES）。hit：たたく・ふる 楽器（1かい 鳴って へる）
+    //   midi：その 楽器の 高さ（画面には 出さない）。roll：2分音符 いじょうで トレモロ（ロール）する ときの あいだ（秒）
+    INSTRUMENTS: {
+        flute: { name: 'フルート', voice: 'flute', midi: 79 },
+        oboe: { name: 'オーボエ', voice: 'oboe', midi: 72 },
+        clarinet: { name: 'クラリネット', voice: 'clarinet', midi: 67 },
+        bassoon: { name: 'ファゴット', voice: 'bassoon', midi: 50 },
+        horn: { name: 'ホルン', voice: 'horn', midi: 60 },
+        trumpet: { name: 'トランペット', voice: 'trumpet', midi: 72 },
+        trombone: { name: 'トロンボーン', voice: 'trombone', midi: 55 },
+        pipeorgan: { name: 'パイプオルガン', voice: 'pipeorgan', midi: 60 },
+        violin: { name: 'ヴァイオリン', voice: 'violin', midi: 76 },
+        viola: { name: 'ヴィオラ', voice: 'viola', midi: 67 },
+        cello: { name: 'チェロ', voice: 'cello', midi: 55 },
+        contrabass: { name: 'コントラバス', voice: 'contrabass', midi: 43 },
+        xylophone: { name: 'シロフォン', hit: 'bar', midi: 84, partials: [[1, 1], [3.93, 0.3], [9.2, 0.06]], decay: 0.16, level: 0.96, roll: 0.07 },
+        glockenspiel: { name: 'グロッケン', hit: 'bar', midi: 91, partials: [[1, 1], [2.76, 0.25], [5.4, 0.12], [8.93, 0.05]], decay: 1.1, level: 0.34 },
+        celesta: { name: 'チェレスタ', hit: 'bar', midi: 84, partials: [[1, 1], [2, 0.12], [4, 0.2], [6.3, 0.04]], decay: 0.7, attack: 0.004, level: 0.5 },
+        claves: { name: 'クラベス', hit: 'bar', midi: 99, partials: [[1, 1], [2.71, 0.08]], decay: 0.035, level: 1.31 },
+        cymbal: { name: 'シンバル', hit: 'cymbal', level: 0.31 },
+        maracas: { name: 'マラカス', hit: 'shaker', level: 0.44, roll: 0.06 },
+        snare: { name: 'スネアドラム', hit: 'snare', level: 1.1, roll: 0.05 },
+    },
+
+    // 楽器を 1かい たたく（たたく 楽器）。t は 音の時計の 時刻、out は つなぐ さき
+    instrumentHit(ctx, spec, t, gain, out) {
+        const level = gain * (spec.level || 1);
+        const stops = [];
+        const env = (node, peak, attack, tc, len) => {
+            const amp = ctx.createGain();
+            amp.gain.setValueAtTime(0.0001, t);
+            amp.gain.linearRampToValueAtTime(peak, t + attack);
+            amp.gain.setTargetAtTime(0.0001, t + attack, tc);
+            node.connect(amp);
+            amp.connect(out);
+            stops.push([node, t + attack + tc * 8 + (len || 0)]);
+            return amp;
+        };
+        const noise = () => {
+            const src = ctx.createBufferSource();
+            src.buffer = this.noiseBuffer(ctx);
+            src.loop = true;
+            src.loopStart = 0;
+            return src;
+        };
+        if (spec.hit === 'bar') {
+            const freq = this.frequency(spec.midi);
+            spec.partials.forEach(([ratio, amount]) => {
+                const osc = ctx.createOscillator();
+                osc.frequency.value = Math.min(freq * ratio, 18000);
+                env(osc, level * amount, spec.attack || 0.002, spec.decay / Math.pow(ratio, 0.6));
+            });
+        } else if (spec.hit === 'snare') {
+            const src = noise();
+            const band = ctx.createBiquadFilter();
+            band.type = 'bandpass'; band.frequency.value = 3200; band.Q.value = 0.6;
+            src.connect(band);
+            env(band, level, 0.002, 0.055);
+            stops.push([src, t + 0.6]);
+            const body = ctx.createOscillator();
+            body.type = 'triangle';
+            body.frequency.setValueAtTime(200, t);
+            body.frequency.exponentialRampToValueAtTime(150, t + 0.08);
+            env(body, level * 0.7, 0.002, 0.035);
+            src.start(t, Math.random() * 0.5);
+        } else if (spec.hit === 'shaker') {
+            const src = noise();
+            const high = ctx.createBiquadFilter();
+            high.type = 'highpass'; high.frequency.value = 4500;
+            src.connect(high);
+            env(high, level, 0.01, 0.025);
+            stops.push([src, t + 0.4]);
+            src.start(t, Math.random() * 0.5);
+        } else if (spec.hit === 'cymbal') {
+            const src = noise();
+            const high = ctx.createBiquadFilter();
+            high.type = 'highpass'; high.frequency.value = 5000;
+            const peak = ctx.createBiquadFilter();
+            peak.type = 'peaking'; peak.frequency.value = 8500; peak.Q.value = 1; peak.gain.value = 8;
+            src.connect(high); high.connect(peak);
+            env(peak, level, 0.002, 0.55);
+            stops.push([src, t + 5]);
+            src.start(t, Math.random() * 0.5);
+        }
+        stops.forEach(([node, end]) => {
+            if (node.start && node instanceof OscillatorNode) node.start(t);
+            if (node.stop) node.stop(end);
+        });
+    },
+
+    // 楽器の 音を 予約して 鳴らす（おてほん・ためし聞き）。roll：トレモロ する（2分音符 いじょう）
+    instrumentNote(id, when, seconds, { bus = null, gain = 0.3, roll = false } = {}) {
+        const ctx = this.live();
+        const spec = this.INSTRUMENTS[id];
+        if (!ctx || !spec) return;
+        const out = bus || this.master;
+        if (spec.voice) {
+            // hold を 長さに して すぐ release ＝ when から seconds びょう 鳴らす
+            this.synth(ctx, this.instrumentMidi(spec), spec.voice, { gain, when: Math.max(0, when - ctx.currentTime), bus: out, hold: Math.max(0.05, seconds) }).release();
+            return;
+        }
+        if (roll && spec.roll) {
+            for (let t = when; t < when + seconds - spec.roll * 0.5; t += spec.roll) {
+                this.instrumentHit(ctx, spec, t, gain * (t === when ? 1 : 0.6 + Math.random() * 0.2), out);
+            }
+            return;
+        }
+        this.instrumentHit(ctx, spec, when, gain, out);
+    },
+
+    // 楽器を おしている あいだ 鳴らす（返り値の release() で はなす）
+    instrumentStart(id, { bus = null, gain = 0.3, roll = false } = {}) {
+        const ctx = this.live();
+        const spec = this.INSTRUMENTS[id];
+        if (!ctx || !spec) return { release() {} };
+        const out = bus || this.master;
+        const t = ctx.currentTime;
+        if (spec.voice) return this.synth(ctx, this.instrumentMidi(spec), spec.voice, { gain, when: 0, bus: out, hold: 0.02 });
+        this.instrumentHit(ctx, spec, t, gain, out);
+        if (!(roll && spec.roll)) return { release() {} };
+        // ロール：おしている あいだ すこし さきまで 予約しつづける。はなすと 大きさを 0 に
+        const rollBus = ctx.createGain();
+        rollBus.connect(out);
+        let next = t + spec.roll;
+        const fill = () => {
+            while (next < ctx.currentTime + 0.15) {
+                this.instrumentHit(ctx, spec, next, gain * (0.6 + Math.random() * 0.2), rollBus);
+                next += spec.roll;
+            }
+        };
+        fill();
+        const timer = setInterval(fill, 40);
+        return {
+            release() {
+                clearInterval(timer);
+                const at = ctx.currentTime;
+                rollBus.gain.setValueAtTime(1, at);
+                rollBus.gain.setTargetAtTime(0.0001, at, 0.02);
+            },
+        };
+    },
+
+    // のびる 楽器の 音色に わたす 高さ（パイプオルガンは 1オクターブ 下を もとに した 倍音）
+    instrumentMidi(spec) {
+        return spec.midi + (this.INSTRUMENT_VOICES[spec.voice].octave || 0) * 12;
     },
 
     // ---------- リズム（js/engines/rhythm.js） ----------

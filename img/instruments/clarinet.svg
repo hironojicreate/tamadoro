@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+<!-- クラリネット（タマドロ リズムの 楽器。じぶんで かいた アイコン） -->
+<g transform="rotate(28 32 32)">
+  <path d="M30 3 L 34 3 L 34.5 11 L 29.5 11 Z" fill="#2d2d33"/>
+  <rect x="29" y="11" width="6" height="40" fill="#3a3a42"/>
+  <path d="M29 50 L 35 50 Q 36 56 40 60 L 24 60 Q 28 56 29 50 Z" fill="#3a3a42"/>
+  <g fill="#c9d1d9"><rect x="28.5" y="11" width="7" height="2"/><rect x="28.5" y="24" width="7" height="1.6"/><rect x="28.5" y="38" width="7" height="1.6"/><rect x="28.5" y="49" width="7" height="2"/></g>
+  <g fill="#eef2f5"><circle cx="32" cy="18" r="1.5"/><circle cx="32" cy="30" r="1.5"/><circle cx="32" cy="34" r="1.5"/><circle cx="32" cy="44" r="1.5"/></g>
+</g>
+</svg>

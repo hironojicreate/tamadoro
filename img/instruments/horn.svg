@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+<!-- ホルン（タマドロ リズムの 楽器。じぶんで かいた アイコン） -->
+<circle cx="29" cy="34" r="17" fill="none" stroke="#e0a526" stroke-width="4"/>
+<circle cx="29" cy="34" r="10" fill="none" stroke="#9c6b0c" stroke-width="2.2"/>
+<path d="M40 22 C 46 14 52 8 60 6 L 62 20 C 54 18 48 22 44 27 Z" fill="#e0a526" stroke="#9c6b0c" stroke-width="1.2"/>
+<g fill="#c9d1d9" stroke="#6b7785" stroke-width="0.8"><rect x="24" y="30" width="4" height="8" rx="1"/><rect x="29" y="30" width="4" height="8" rx="1"/></g>
+<path d="M14 40 L 7 46" stroke="#9c6b0c" stroke-width="2.4" stroke-linecap="round"/>
+</svg>

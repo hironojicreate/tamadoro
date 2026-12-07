@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+<!-- トロンボーン（タマドロ リズムの 楽器。じぶんで かいた アイコン） -->
+<path d="M4 26 L 44 26 M4 38 L 52 38" stroke="#e0a526" stroke-width="3" stroke-linecap="round"/>
+<path d="M4 26 C -1 26 -1 38 4 38" fill="none" stroke="#e0a526" stroke-width="3"/>
+<path d="M44 26 L 44 20" stroke="#e0a526" stroke-width="3"/>
+<path d="M30 20 L 44 20" stroke="#e0a526" stroke-width="3"/>
+<path d="M30 21 C 22 20 16 16 12 10 L 12 32 C 16 26 22 22 30 22 Z" fill="#e0a526" stroke="#9c6b0c" stroke-width="1.2" transform="translate(0 -2)"/>
+<path d="M52 38 L 58 38" stroke="#9c6b0c" stroke-width="3" stroke-linecap="round"/>
+<rect x="22" y="35.5" width="3" height="5" fill="#9c6b0c"/>
+</svg>

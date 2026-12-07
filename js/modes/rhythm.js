@@ -64,6 +64,17 @@
             { id: 'more', label: '⑤ はってん' },
         ],
 
+        // 楽器（段4。js/engines/rhythm.js の rhythmDrawInstruments）：その まとまりが ひらくと えらべる 楽器が ふえる
+        instruments: {
+            beat: ['claves', 'maracas', 'snare', 'cymbal'],
+            quarter: ['violin', 'viola', 'cello', 'contrabass'],
+            eighth: ['flute', 'oboe', 'clarinet', 'bassoon'],
+            meter: ['horn', 'trumpet', 'trombone'],
+            more: ['xylophone', 'glockenspiel', 'celesta', 'pipeorgan'],
+        },
+        // レベル選びの タブを かえた・レベル選びに もどった とき（js/level-select.js）：楽器を 引きなおす
+        onLevelTabs: () => rhythmDrawInstruments(),
+
         // ちょうせい → はく は ドロップ1こ、ほかは 3こで つぎが ひらく
         // ただし はくの レベル（stampUnlock）は、ぜんぶの はやさの スタンプで つぎが ひらく（js/engines/rhythm.js）
         coinsToUnlock: level => (level === 2 ? 1 : 3),
