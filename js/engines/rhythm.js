@@ -14,6 +14,7 @@
 //   1しょうせつの 入りが ぜんぶ ぴったりなら 金の ドロップが とぶ
 //   はやさの スタンプ：tempos の ある レベルは はやさを えらべる。クリアした はやさに スタンプ（はくは ♩=60・80・120 ぜんぶで つぎへ）
 //   楽器：レベル選びで えらぶと、おした 音・おてほんが その 楽器に なる（rhythmDrawInstruments。音は TamaSound.INSTRUMENTS）
+//   つくる（⑥）：カードを ならべて じぶんの リズムを つくり、それを えんそう する（rhythmShowMaker）
 
 const RHYTHM_OFFSET_KEY = 'tamadoro.rhythm.offset'; // ずれの ちょうせいの けっか（秒。プラスは おそめに おす）
 
@@ -92,6 +93,8 @@ const rhythm = {
     next: null,      // つぎも おなじ もんだい（ずれが あった とき）：{ level, bars, backingBars, bpm }
     instrument: null, // えらんだ 楽器（TamaSound.INSTRUMENTS の id。null は いつもの 音。この あいだだけ おぼえる）
     shown: [],        // レベル選びに 出して いる 楽器
+    maker: null,      // つくる：{ level, hand（カード）, placed（[{ start, card }]）}
+    made: null,       // つくる：できた リズム { level, bars }。ドロップを とったら けして、つぎは あたらしく つくる
 };
 
 // ---------- 楽器（段4） ----------
@@ -626,7 +629,9 @@ function rhythmPpt(def) {
 // 1行の しょうせつの 数：4/4・3/4・6/8 は 2しょうせつ、2/4 は 4びょう ぶん（4しょうせつ）まで。
 //   行の 数が きまったら、行ごとの 数を なるべく そろえる（2/4 の 6しょうせつは 3＋3）
 function rhythmBarsPerRow(meter, bars) {
-    const most = Math.max(2, Math.floor(RHYTHM_ROW_TICKS / meter.bar));
+    let most = Math.max(2, Math.floor(RHYTHM_ROW_TICKS / meter.bar));
+    // 8しょうせつ（つくる）は、よこながの 画面なら 4しょうせつ × 2行（たてに ながく なりすぎない ように）
+    if (bars >= 8 && most === 2 && window.innerWidth > window.innerHeight) most = 4;
     const rows = Math.ceil(bars / most);
     return Math.ceil(bars / rows);
 }
@@ -851,10 +856,17 @@ function rhythmStartLevel(level) {
     const def = base.tempos ? { ...base, bpm } : base; // えらんだ はやさで
     clearCoinsOnDOM(); // はやさを かえて やりなおす ときも、右上の ドロップを 2じゅうに しない
     restoreCoins(level);
+    // つくる：まだ できて いなければ カードを ならべる 画面（rhythmShowMaker）
+    const made = def.make && !same && rhythm.made && rhythm.made.level === level ? rhythm.made : null;
+    if (def.make && !same && !made) {
+        rhythmShowMaker(level);
+        return;
+    }
+    document.getElementById('rhythmScreen').classList.remove('making');
 
     const hasCoins = TamaStore.getCoins(level).length > 0;
     const flood = same ? !!same.flood : rhythmUseFlood(def, hasCoins);
-    const bars = same ? same.bars : (flood && rhythmFloodBars(def)) || rhythmMakeBars(def, null, hasCoins);
+    const bars = same ? same.bars : made ? made.bars : (flood && rhythmFloodBars(def)) || rhythmMakeBars(def, null, hasCoins);
     const backingBars = same ? same.backingBars : def.backing ? rhythmMakeBars({ ...def, bars: def.bars }, def.backing) : null;
     const tl = rhythmTimeline(def, bars, backingBars);
     const ppt = rhythmPpt(def);
@@ -963,8 +975,10 @@ function rhythmShowReady(note = '') {
     document.getElementById('rhythmStartButtons').style.display = '';
     document.getElementById('rhythmTempos').style.display = '';
     document.getElementById('rhythmDemo').style.display = run.def.calibrate ? 'none' : '';
+    document.getElementById('rhythmRemake').style.display = run.def.make ? '' : 'none';
     const muted = TamaSound.muted ? '（おと が「なし」に なっているよ。おんがくのへやで「あり」に してね）' : '';
-    const first = run.def.calibrate
+    const first = run.def.make ? 'できた！ おてほんを きいてから、スタート！'
+        : run.def.calibrate
         ? 'ピッ に 合わせて、どこでも いいから ★を おしてね'
         : run.def.beat ? 'おてほんを きいてから、スタート！ ★は ポンと おすだけ' : 'おてほんを きいてから、スタート！ 音符は のばして おしてね';
     const flood = run.flood && run.def.floodNote; // セルだらけの もんだいは その ことば
@@ -990,6 +1004,237 @@ function rhythmStopLevel() {
     const run = rhythm.run;
     if (run && run.bus) run.bus.disconnect();
     rhythm.run = null;
+    rhythmMakeDragEnd();
+    document.getElementById('rhythmScreen').classList.remove('making');
+}
+
+
+// ---------- つくる（段5。⑥ つくる の レベル：def.make） ----------
+//   カードを ドラッグ＆ドロップ（または タップ）で ならべて リズムを つくり、できたら いつもの ように おてほん・スタート
+//   make.sizes：カードの しょうせつの 数（[1] ＝ 1しょうせつの カードで 4しょうせつ、[2, 1] ＝ 2しょうせつ＋1しょうせつ で 8しょうせつ。じゆうに ならべる）
+//   手札は 6まい（なんど つかっても よい）。タイ・ふてんの カードを かならず 1まいずつ 入れる。「おまかせ」で じどうで ならべる
+//   カードの 中身は まえの レベル（RHYTHM_MAKE_FROM）の つくりかたで 1しょうせつずつ つくる（16ぶ・3れんぷ・ほかの ひょうしは つかわない）
+const RHYTHM_MAKE_HAND = 6;
+const RHYTHM_MAKE_FROM = [5, 6, 7, 8, 9, 12, 13];  // カードの もとに する レベル（タン・ウン〜シンコペーション・タイ・ふてん）
+const RHYTHM_MAKE_MUST = [12, 13];                 // かならず 入れる（タイ・ふてん）
+const RHYTHM_MAKE_DRAG = 6;                        // これだけ うごかしたら ドラッグ（それより すくないと タップ）
+
+// カード 1まい（size しょうせつ）を from の レベルの つくりかたで。その レベルらしい セル（required）を 入れる
+function rhythmMakeCard(from, size) {
+    const src = MODES.rhythm.levels[from - 1];
+    let bars = null;
+    for (let tries = 0; tries < 40; tries++) {
+        bars = Array.from({ length: size }, (_, b) => rhythmMakeBar(src, size === 1 ? 0 : b, size === 1 ? 2 : size));
+        if (!src.required || src.required.some(id => bars.flat().includes(id))) break;
+    }
+    return { from, size, bars };
+}
+
+// 手札：sizes の カードを まぜて 6まい。タイ・ふてんを かならず 入れて、おなじ カードは さける
+function rhythmMakeHand(def) {
+    const sizes = def.make.sizes;
+    const count = sizes.map((_, i) => Math.floor(RHYTHM_MAKE_HAND / sizes.length) + (i < RHYTHM_MAKE_HAND % sizes.length ? 1 : 0));
+    const plan = sizes.flatMap((size, i) => Array(count[i]).fill(size));
+    const others = RHYTHM_MAKE_FROM.filter(l => !RHYTHM_MAKE_MUST.includes(l)).sort(() => Math.random() - 0.5);
+    const froms = [...RHYTHM_MAKE_MUST, ...others];
+    while (froms.length < plan.length) froms.push(rhythmPick(RHYTHM_MAKE_FROM));
+    // タイ・ふてんは 1しょうせつの カードにも 2しょうせつの カードにも なりうる ように まぜる
+    const order = froms.slice(0, plan.length).sort(() => Math.random() - 0.5);
+    const seen = new Set();
+    return plan.map((size, i) => {
+        let card = rhythmMakeCard(order[i], size);
+        for (let k = 0; k < 10 && seen.has(JSON.stringify(card.bars)); k++) card = rhythmMakeCard(order[i], size);
+        seen.add(JSON.stringify(card.bars));
+        return { ...card, id: i };
+    });
+}
+
+// カードの がくふ（ひょうし・拍の 点・たての せんは 出さない）
+function rhythmCardSVG(def, bars) {
+    const tl = rhythmTimeline({ ...def, bars: bars.length }, bars);
+    return rhythmScoreSVG(def, tl, rhythmPpt(def));
+}
+
+function rhythmMakeTotal(def) {
+    return def.bars;
+}
+
+// どの しょうせつに どの カードが あるか（null は あき）
+function rhythmMakeCells(maker, total) {
+    const cells = Array(total).fill(null);
+    maker.placed.forEach(p => { for (let k = 0; k < p.card.size; k++) cells[p.start + k] = p; });
+    return cells;
+}
+
+// カードを start に おく（はみだす ときは おけない）。かさなる カードは どける
+function rhythmMakePlace(card, start, moving = null) {
+    const maker = rhythm.maker;
+    const total = rhythmMakeTotal(rhythmLevelDef());
+    if (start < 0 || start + card.size > total) return false;
+    if (moving) maker.placed = maker.placed.filter(p => p !== moving);
+    maker.placed = maker.placed.filter(p => p.start + p.card.size <= start || p.start >= start + card.size);
+    maker.placed.push({ start, card });
+    maker.placed.sort((a, b) => a.start - b.start);
+    return true;
+}
+
+// size しょうせつ ぶん あいている はじめの ところ（なければ -1）
+function rhythmMakeFreeAt(size) {
+    const total = rhythmMakeTotal(rhythmLevelDef());
+    const cells = rhythmMakeCells(rhythm.maker, total);
+    for (let start = 0; start + size <= total; start++) {
+        if (cells.slice(start, start + size).every(c => !c)) return start;
+    }
+    return -1;
+}
+
+function rhythmShowMaker(level) {
+    const def = MODES.rhythm.levels[level - 1];
+    if (!rhythm.maker || rhythm.maker.level !== level) rhythm.maker = { level, hand: rhythmMakeHand(def), placed: [] };
+    document.getElementById('rhythmScreen').classList.add('making');
+    document.getElementById('rhythmScreen').classList.remove('running');
+    document.getElementById('rhythmInfo').textContent = `つくる・${def.meter || '4/4'}・${def.bars}しょうせつ`;
+    rhythmRenderMaker();
+}
+
+// ならべる ところ（しょうせつの わく）と 手札を かく
+function rhythmRenderMaker() {
+    const maker = rhythm.maker;
+    const def = rhythmLevelDef();
+    const total = rhythmMakeTotal(def);
+    const cells = rhythmMakeCells(maker, total);
+    const perRow = window.innerWidth > window.innerHeight ? 4 : 2;
+    const box = document.getElementById('rhythmMake');
+    box.style.setProperty('--rm-per-row', perRow);
+    const cardHTML = (card, attrs, cls = '') => `<div class="rm-card${cls}" style="--rm-size: ${card.size}" ${attrs}>`
+        + `<span class="rm-size">${card.size}しょうせつ</span>${rhythmCardSVG(def, card.bars)}</div>`;
+    let slots = '';
+    for (let i = 0; i < total;) {
+        const p = cells[i];
+        if (p && p.start === i) {
+            slots += cardHTML(p.card, `data-slot="${i}" data-placed="${i}"`, ' placed');
+            i += p.card.size;
+        } else {
+            slots += `<div class="rm-slot" data-slot="${i}"><span>${i + 1}</span></div>`;
+            i++;
+        }
+    }
+    document.getElementById('rhythmMakeSlots').innerHTML = slots;
+    document.getElementById('rhythmMakeHand').innerHTML = maker.hand.map(card => cardHTML(card, `data-card="${card.id}"`)).join('');
+    const left = cells.filter(c => !c).length;
+    const mixed = def.make.sizes.length > 1;
+    document.getElementById('rhythmMakeMessage').textContent = left
+        ? `カードを ならべて リズムを つくろう（${mixed ? 'すきな ところに ' : ''}あと ${left}しょうせつ）`
+        : 'できた！ 「できた」を おしてね';
+    document.getElementById('rhythmMakeDone').disabled = left > 0;
+}
+
+// おまかせ：あいている ところを うめる（ぜんぶ うまって いたら はじめから ならべなおす）
+function rhythmMakeAuto() {
+    const maker = rhythm.maker;
+    if (!maker) return;
+    const total = rhythmMakeTotal(rhythmLevelDef());
+    if (rhythmMakeCells(maker, total).every(c => c)) maker.placed = [];
+    for (let start = 0; start < total;) {
+        const cells = rhythmMakeCells(maker, total);
+        if (cells[start]) { start += 1; continue; }
+        let room = 0;
+        while (start + room < total && !cells[start + room]) room++;
+        const fits = maker.hand.filter(card => card.size <= room);
+        if (!fits.length) { start += 1; continue; }
+        const card = rhythmPick(fits);
+        rhythmMakePlace(card, start);
+        start += card.size;
+    }
+    rhythmRenderMaker();
+}
+
+// できた：カードを つないで いつもの 画面へ
+function rhythmMakeDone() {
+    const maker = rhythm.maker;
+    const total = rhythmMakeTotal(rhythmLevelDef());
+    if (!maker || rhythmMakeCells(maker, total).some(c => !c)) return;
+    rhythm.made = { level: maker.level, bars: maker.placed.flatMap(p => p.card.bars) };
+    rhythmStartLevel(maker.level);
+}
+
+// ドラッグ：手札から わくへ・わくから わくへ（わくの そとに おとすと とる）。うごかさずに はなすと タップ
+function rhythmMakePointerDown(event) {
+    const el = event.target.closest('.rm-card');
+    if (!el || !rhythm.maker || (event.pointerType === 'mouse' && event.button !== 0)) return;
+    event.preventDefault();
+    const maker = rhythm.maker;
+    const placed = el.dataset.placed != null ? maker.placed.find(p => p.start === Number(el.dataset.placed)) : null;
+    const card = placed ? placed.card : maker.hand.find(c => c.id === Number(el.dataset.card));
+    rhythm.drag = { el, card, placed, x: event.clientX, y: event.clientY, ghost: null, pointerId: event.pointerId };
+    document.addEventListener('pointermove', rhythmMakePointerMove);
+    document.addEventListener('pointerup', rhythmMakePointerUp);
+    document.addEventListener('pointercancel', rhythmMakeDragEnd);
+}
+
+function rhythmMakePointerMove(event) {
+    const drag = rhythm.drag;
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    if (!drag.ghost) {
+        if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < RHYTHM_MAKE_DRAG) return;
+        const rect = drag.el.getBoundingClientRect();
+        drag.ghost = drag.el.cloneNode(true);
+        drag.ghost.classList.add('rm-ghost');
+        drag.ghost.style.width = `${rect.width}px`;
+        drag.dx = drag.x - rect.left;
+        drag.dy = drag.y - rect.top;
+        document.body.appendChild(drag.ghost);
+        drag.el.classList.add('rm-lifted');
+    }
+    drag.ghost.style.left = `${event.clientX - drag.dx}px`;
+    drag.ghost.style.top = `${event.clientY - drag.dy}px`;
+    document.querySelectorAll('#rhythmMakeSlots .rm-over').forEach(e => e.classList.remove('rm-over'));
+    const target = rhythmMakeTargetAt(event.clientX, event.clientY);
+    if (target) target.classList.add('rm-over');
+}
+
+function rhythmMakeTargetAt(x, y) {
+    const el = document.elementFromPoint(x, y);
+    return el ? el.closest('#rhythmMakeSlots [data-slot]') : null;
+}
+
+function rhythmMakePointerUp(event) {
+    const drag = rhythm.drag;
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    if (drag.ghost) {
+        const target = rhythmMakeTargetAt(event.clientX, event.clientY);
+        if (target) {
+            if (!rhythmMakePlace(drag.card, Number(target.dataset.slot), drag.placed)) rhythmMakeNope('そこには はいらないよ');
+        } else if (drag.placed) {
+            rhythm.maker.placed = rhythm.maker.placed.filter(p => p !== drag.placed); // そとに おとすと とる
+        }
+    } else if (drag.placed) {
+        rhythm.maker.placed = rhythm.maker.placed.filter(p => p !== drag.placed); // ならべた カードを タップ：とる
+    } else {
+        const start = rhythmMakeFreeAt(drag.card.size); // 手札を タップ：あいている はじめの ところへ
+        if (start < 0 || !rhythmMakePlace(drag.card, start)) rhythmMakeNope('あいている ところが ないよ');
+    }
+    rhythmMakeDragEnd();
+    rhythmRenderMaker();
+}
+
+function rhythmMakeDragEnd() {
+    const drag = rhythm.drag;
+    rhythm.drag = null;
+    document.removeEventListener('pointermove', rhythmMakePointerMove);
+    document.removeEventListener('pointerup', rhythmMakePointerUp);
+    document.removeEventListener('pointercancel', rhythmMakeDragEnd);
+    if (!drag) return;
+    if (drag.ghost) drag.ghost.remove();
+    drag.el.classList.remove('rm-lifted');
+}
+
+function rhythmMakeNope(text) {
+    const box = document.getElementById('rhythmMakeSlots');
+    box.classList.remove('rm-nope');
+    void box.offsetWidth;
+    box.classList.add('rm-nope');
+    setTimeout(() => { if (rhythm.maker) document.getElementById('rhythmMakeMessage').textContent = text; }, 0);
 }
 
 
@@ -1140,7 +1385,7 @@ function rhythmBindInput() {
     // 画面の どこを おしても いい（ドロップの上でも）。ボタン・モーダルは のぞく
     document.addEventListener('pointerdown', event => {
         if (!onScreen()) return;
-        if (event.target.closest('button, #completionModal, #mistakeModal, #dataModal, input, label')) return;
+        if (event.target.closest('button, #completionModal, #mistakeModal, #dataModal, input, label, #rhythmMake')) return;
         if (event.pointerType === 'mouse' && event.button !== 0) return;
         rhythmInputDown({ pointerId: event.pointerId }, event.timeStamp);
     }, true);
@@ -1479,6 +1724,7 @@ function rhythmFinish() {
         const same = outcome === 'gray' || outcome === 'none';
         // おなじ もんだいを もういちど（はやさも おなじ）。つぎの もんだいは あたらしく つくる
         rhythm.next = same ? { level, bars: run.bars, backingBars: run.backingBars, bpm: run.bpm, flood: run.flood } : null;
+        if (run.def.make && !same) { rhythm.made = null; rhythm.maker = null; } // つくる：つぎは あたらしい カードで
         document.getElementById('modalTitle').textContent = same ? 'もういちど ちょうせん！' : currentMode.texts.clearTitle(level);
         // けっかの 画面は せいかくさ（%）を 大きく。こまかい かずは のせない（見ない ので）
         document.getElementById('clearTime').innerHTML = `<span class="rhythm-accuracy-label">せいかくさ</span> <span class="rhythm-accuracy">${run.accuracy}<small>%</small></span>`;
@@ -1510,7 +1756,7 @@ function rhythmFinish() {
     if (weakResult) weakResult.style.display = 'none';
     // 「もういちど」の ボタン：おなじ もんだい か つぎの もんだい か（rhythmStopLevel で もとに もどす）
     const retry = document.querySelector('#completionModal button[onclick="retryLevel()"]');
-    if (retry) retry.textContent = rhythm.next ? 'もういちど おなじ もんだい' : 'つぎの もんだい';
+    if (retry) retry.textContent = rhythm.next ? 'もういちど おなじ もんだい' : (rhythm.run && rhythm.run.def.make) ? 'あたらしく つくる' : 'つぎの もんだい';
     document.getElementById('completionModal').style.display = 'flex';
     problemState.mistakeCount = misses;
     History.addEntry({
@@ -1554,3 +1800,15 @@ document.querySelectorAll('#rhythmSylToggle [data-syl]').forEach(button => butto
     button.blur(); // スペースキーで また きりかわらないように（スペースは「おす」）
 }));
 document.getElementById('rhythmStart').addEventListener('click', () => rhythmBegin('play'));
+document.getElementById('rhythmRemake').addEventListener('click', () => {
+    // つくりなおす（ならべた カードは のこって いる）
+    const level = problemState.level;
+    rhythm.made = null;
+    rhythm.next = null;
+    rhythmStopLevel();
+    rhythmShowMaker(level);
+});
+document.getElementById('rhythmMakeAuto').addEventListener('click', () => rhythmMakeAuto());
+document.getElementById('rhythmMakeClear').addEventListener('click', () => { if (rhythm.maker) { rhythm.maker.placed = []; rhythmRenderMaker(); } });
+document.getElementById('rhythmMakeDone').addEventListener('click', () => rhythmMakeDone());
+document.getElementById('rhythmMake').addEventListener('pointerdown', rhythmMakePointerDown);

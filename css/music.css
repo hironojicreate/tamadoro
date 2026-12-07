@@ -352,7 +352,8 @@ html[data-mode="rhythm"] .select-level-buttons button {
     html[data-mode="rhythm"] .select-level-buttons .rhythm-instruments .rh-inst { width: 72px; font-size: 9.5px; letter-spacing: -0.3px; white-space: nowrap; padding: 2px 1px; border-width: 2px; gap: 0; }
     html[data-mode="rhythm"] .select-level-buttons .rhythm-instruments .rh-inst img { width: 28px; height: 28px; }
     html[data-mode="rhythm"] .select-level-buttons button { width: 40vw; padding: 6px 8px; font-size: 16px; }
-    html[data-mode="rhythm"] .select-level-buttons .level-tabs .level-tab { width: auto; font-size: 13px; padding: 4px 9px; }
+    html[data-mode="rhythm"] .select-level-buttons .level-tabs { gap: 4px; }
+    html[data-mode="rhythm"] .select-level-buttons .level-tabs .level-tab { width: auto; font-size: 12px; padding: 3px 6px; border-width: 1.5px; }
     html[data-mode="rhythm"] .select-level-buttons .comment { font-size: 13px; }
 }
 
@@ -2358,3 +2359,115 @@ html[data-mode="rhythm"] #clearTime .rhythm-accuracy small { font-size: 0.5em; }
     background: #d63031;
     color: #fff;
 }
+
+/* ---------- つくる（⑥。js/engines/rhythm.js の rhythmShowMaker）：カードを ならべて リズムを つくる ---------- */
+.rhythm-button.remake { background: linear-gradient(135deg, #a29bfe, #6c5ce7); }
+
+#rhythmScreen .rhythm-make { display: none; }
+#rhythmScreen.making .rhythm-make {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    position: absolute;
+    top: 11vh;
+    bottom: 56px; /* 「はじめにもどる」に かからない */
+    left: 2vw;
+    right: 2vw;
+    overflow-y: auto;
+    z-index: 5;
+    --rm-per-row: 4;
+}
+#rhythmScreen.making .rhythm-stage,
+#rhythmScreen.making .rhythm-message,
+#rhythmScreen.making .rhythm-hint,
+#rhythmScreen.making .rhythm-tempos,
+#rhythmScreen.making .rhythm-start-buttons,
+#rhythmScreen.making .rhythm-pad,
+#rhythmScreen.making .rhythm-syl-toggle { display: none; }
+
+.rhythm-make-message, .rhythm-make-hand-label {
+    margin: 0;
+    font-family: 'M PLUS Rounded 1c', sans-serif;
+    font-weight: 900;
+    color: #7b241c;
+    text-align: center;
+}
+.rhythm-make-message { font-size: clamp(16px, 2.6vh, 22px); }
+.rhythm-make-hand-label { font-size: 14px; color: #a0522d; }
+
+/* ならべる ところ：1しょうせつ ＝ 1わく。よこながは 4わく × 2行、たてながは 2わく */
+.rhythm-make-slots, .rhythm-make-hand {
+    width: 100%;
+    max-width: 1100px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 8px;
+}
+.rhythm-make-slots {
+    padding: 8px;
+    box-sizing: border-box;
+    border-radius: 18px;
+    background: linear-gradient(180deg, #fff8e7 0%, #fff1d6 100%);
+    border: 4px solid #ffcf8a;
+}
+.rhythm-make-hand { justify-content: center; }
+.rhythm-make-slots.rm-nope { animation: rm-nope 0.35s; }
+@keyframes rm-nope { 25% { transform: translateX(-8px); } 75% { transform: translateX(8px); } }
+
+.rm-slot, .rm-card {
+    box-sizing: border-box;
+    width: calc((100% - (var(--rm-per-row) - 1) * 8px) / var(--rm-per-row) * var(--rm-size, 1) + (var(--rm-size, 1) - 1) * 8px);
+    min-height: 74px;
+    border-radius: 12px;
+}
+.rhythm-make-hand .rm-card {
+    width: calc((min(100%, 1100px) - (var(--rm-per-row) - 1) * 8px) / var(--rm-per-row) * var(--rm-size, 1) * 0.92 + (var(--rm-size, 1) - 1) * 8px);
+}
+.rm-slot {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 3px dashed #e0b07a;
+    background: rgba(255, 255, 255, 0.6);
+    font-family: 'M PLUS Rounded 1c', sans-serif;
+    font-weight: 900;
+    font-size: 22px;
+    color: #e0b07a;
+}
+.rm-card {
+    position: relative;
+    padding: 14px 2px 2px;
+    background: #fff;
+    border: 3px solid #f0c48a;
+    box-shadow: 0 3px 8px rgba(0, 0, 0, 0.15);
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+}
+.rm-card.placed { border-color: #e67e22; }
+.rm-card .rh-score { pointer-events: none; }
+.rm-card .rh-meter, .rm-card .rh-tempo, .rm-card .rh-playhead, .rm-card .rh-tick, .rm-card .rh-kana, .rm-card .rh-band, .rm-card .rh-fill { display: none; }
+.rm-size {
+    position: absolute;
+    top: 1px;
+    left: 8px;
+    font-family: 'M PLUS Rounded 1c', sans-serif;
+    font-weight: 900;
+    font-size: 11px;
+    color: #c0874a;
+}
+.rm-slot.rm-over, .rm-card.rm-over { outline: 4px solid #26c6da; outline-offset: 1px; }
+.rm-card.rm-lifted { opacity: 0.35; }
+.rm-ghost {
+    position: fixed;
+    z-index: 1000;
+    pointer-events: none;
+    opacity: 0.9;
+    transform: rotate(-3deg) scale(1.04);
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.3);
+}
+.rhythm-make-buttons { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+.rhythm-make-buttons .rhythm-button { padding: 6px 18px; font-size: clamp(16px, 2.4vh, 22px); }
+.rhythm-make-buttons .rhythm-button:disabled { opacity: 0.4; cursor: default; }

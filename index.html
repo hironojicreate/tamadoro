@@ -420,7 +420,7 @@
 
         <footer>
             <p>&copy; 2024-2026 Rela All rights reserved.
-                <span id="version">Ver.6.3.106</span>
+                <span id="version">Ver.6.3.107</span>
             </p>
         </footer>
     </div>
@@ -1576,8 +1576,22 @@
 
         <!-- おてほん・スタート -->
         <div id="rhythmStartButtons" class="rhythm-start-buttons">
+            <button type="button" id="rhythmRemake" class="rhythm-button remake" style="display: none;">✏️ つくりなおす</button>
             <button type="button" id="rhythmDemo" class="rhythm-button demo">▶ おてほん</button>
             <button type="button" id="rhythmStart" class="rhythm-button start">🥁 スタート</button>
+        </div>
+
+        <!-- つくる（⑥）：カードを ならべて リズムを つくる（js/engines/rhythm.js の rhythmShowMaker）。わくへ ドラッグ（タップでも） -->
+        <div id="rhythmMake" class="rhythm-make">
+            <p id="rhythmMakeMessage" class="rhythm-make-message"></p>
+            <div id="rhythmMakeSlots" class="rhythm-make-slots"></div>
+            <div class="rhythm-make-buttons">
+                <button type="button" id="rhythmMakeAuto" class="rhythm-button demo">🎲 おまかせ</button>
+                <button type="button" id="rhythmMakeClear" class="rhythm-button demo">けす</button>
+                <button type="button" id="rhythmMakeDone" class="rhythm-button start">できた ▶</button>
+            </div>
+            <p class="rhythm-make-hand-label">カード（なんど つかっても いいよ）</p>
+            <div id="rhythmMakeHand" class="rhythm-make-hand"></div>
         </div>
 
         <!-- たいこ（ここでなくても、画面の どこを おしても いい。おしている あいだ へこむ。はじめの カウントの 数も ここに 出す） -->

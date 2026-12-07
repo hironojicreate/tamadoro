@@ -1,11 +1,14 @@
 // リズム（おんがくのへや）
 //   4しょうせつ ぜんぶ 見える がくふを、拍ごとに すすむ たての せんに 合わせて おす（問題の進め方は js/engines/rhythm.js、設計は docs/rhythm-design.md）
 //   ① はく（★。おした しゅんかんだけ。♩=60・80・120 の スタンプ）→ ② 4ぶおんぷ → ③ 8ぶおんぷ（シンコペーションも。ふつう・はやい）→ ④ ひょうし → ⑤ はってん
+//   → ⑥ つくる（カードを ならべて じぶんの リズムを つくり、えんそう する）
 //   音符は のばして おす（長さの はんぶん まで おさないと「もう少し！」、休符まで おしつづけると「おしい！」）
 //   ドロップは せいかくさ（%）で きめる：入りの ミス なし・90% いじょう → 金、80% いじょう → そのレベルの 色（つぎの もんだい）
 //   入りの ミス 1こ まで・70% いじょう → はいいろ（べた塗り）、それ いがい → ドロップ なし（どちらも おなじ もんだいを もういちど）
 (function () {
     const judge = { perfect: 0.10, good: 0.18 };  // ぴったり・いいね の はば（秒）
+    // つくる の カードに 出る セル（がくふの はばを きめる ため。16ぶ・3れんぷは 出ない）
+    const makeCells = ['q', 'r', 'h', 'hr', 'e', 're', 'er', 'syn', 'tqe', 'tqq', 'tee', 'dq'];
 
     MODES.rhythm = {
         id: 'rhythm',
@@ -62,6 +65,7 @@
             { id: 'eighth', label: '③ 8ぶおんぷ ♪' },
             { id: 'meter', label: '④ ひょうし' },
             { id: 'more', label: '⑤ はってん' },
+            { id: 'make', label: '⑥ つくる' },
         ],
 
         // 楽器（段4。js/engines/rhythm.js の rhythmDrawInstruments）：その まとまりが ひらくと えらべる 楽器が ふえる
@@ -94,7 +98,7 @@
         // tempos：えらべる はやさ（はじめが きほん。きほんを クリアすると ほかも えらべる。クリアした はやさに スタンプ）
         //   stampUnlock：ぜんぶの はやさの スタンプで つぎが ひらき、そのあとは はやさが ランダム。tempoNames：はやさの なまえ（ふつう・はやい）
         // silent：ピッと ★が きえる しょうせつ（0から）、backing：うしろで 鳴る リズムの セル（つられない）
-        // endRest：さいごの 拍は 休符、cards：2はくの カード（2びょうし）
+        // endRest：さいごの 拍は 休符、cards：2はくの カード（2びょうし）、make：つくる（カードを ならべる。sizes：カードの しょうせつの 数）
         // flood：その セルだらけの もんだい（はじめて の うちは いつも、ドロップを とった あとも ときどき。floodNote：その ときの ことば）
         // accent：1拍めの ピに ドンを かさねる（ひょうしが うかびあがる）、subdivide：8ぶの うらに 小さく テ（16ぶ・6/8）
         levels: [
@@ -161,6 +165,15 @@
             { group: 'more', label: '8ぶの6びょうし', comment: '♩. が 1はく', drop: 'S',
               meter: '6/8', accent: true, subdivide: true, cells: ['d6', 'qe6', 'e36', 'r6'], required: ['qe6', 'e36'], bars: 4, bpm: 56, endCell: 'd6', ...judge,
               hint: '♩.（ふてん4ぶ）が 1はく。1しょうせつに 2はく' },
+
+            // つくる（段5。js/engines/rhythm.js の rhythmShowMaker）：make.sizes の カードを ならべて リズムを つくる
+            //   cells は がくふの はば（rhythmPpt）の ため。カードの 中身は RHYTHM_MAKE_FROM の レベルで つくる
+            { group: 'make', label: 'つくる', comment: '1しょうせつの カードで 4しょうせつ', drop: 'R',
+              make: { sizes: [1] }, cells: makeCells, bars: 4, bpm: 80, tempos: [80, 108], tempoNames: ['ふつう', 'はやい'], ...judge,
+              hint: 'じぶんで つくった リズムを えんそう しよう' },
+            { group: 'make', label: 'つくる 8しょうせつ', comment: '2しょうせつと 1しょうせつの カード', drop: 'R',
+              make: { sizes: [2, 1] }, cells: makeCells, bars: 8, bpm: 80, tempos: [80, 108], tempoNames: ['ふつう', 'はやい'], ...judge,
+              hint: 'じぶんで つくった 8しょうせつを えんそう しよう' },
         ],
     };
 })();
