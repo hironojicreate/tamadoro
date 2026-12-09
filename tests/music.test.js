@@ -2814,6 +2814,23 @@ async function answerAll(page) {
     const labels = await page.$$eval('.select-level-buttons button', l => l.map(b => b.textContent));
     ok(labels.length === 13 && labels.slice(9).join() === 'マスタークラス1,マスタークラス2,マスタークラス3,マスタークラス4', `マスタークラス 1〜4（${labels.slice(9).join(',')}）`);
     ok(await page.evaluate(() => MODES.notesBass.coinsToUnlock(10) === 5 && MODES.notesBass.coinsToUnlock(11) === 3), 'マスタークラス1 は Lv8 の ドロップ 5こで ひらく');
+    // 曲は ランダム。はじめの 左手の 音の あいだに 右手が のばしている だけ（あたらしい メロディの 音が ない）の 曲も ある（100曲に 6曲くらい）。
+    //   その ときは 鳴らす メロディが ないので、下の「メロディが 鳴る」を たしかめられる 曲（あたらしい 音が ある 曲）を えらんで おく
+    await page.evaluate(() => {
+      const make = keysLeftSongDeck;
+      window.keysLeftSongDeck = def => {
+        let deck;
+        for (let i = 0; i < 100; i++) {
+          deck = make(def);
+          const p = deck[0]; const ons = []; let b = 0;
+          p.rhythm.forEach(e => { if (!e.rest) ons.push(b); b += e.beats; });
+          ons.push(b);
+          const bar = p.leftBar * 4;
+          if (keysLeftMelody(deck.song).some(n => n.t >= bar + ons[0] && n.t < bar + ons[1])) break;
+        }
+        return deck;
+      };
+    });
     await page.click('#level11'); await page.waitForTimeout(300);
     const start = await page.evaluate(() => ({ deck: keysLesson.run.deck.length, left: keysLesson.run.song.left, stage: keysLesson.run.song.stage, kb: keysVoice('melody'),
       clef: !!document.querySelector('#keysCards .staff-clef.bass'), counts: document.querySelectorAll('#keysCards .staff-count').length, msg: document.getElementById('keysMessage').textContent }));
