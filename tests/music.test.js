@@ -1646,9 +1646,9 @@ async function answerAll(page) {
     const { page, errors } = await openPage(browser, 'index.html#/music', MUSIC_ON);
     await page.click('#musicRhythm'); await page.waitForTimeout(300);
     ok(await page.evaluate(() => location.hash) === '#/rhythm' && await page.isVisible('#openingScreen .title-rhythm'), 'おんがくのへやから リズムへ（タイトル）');
-    ok((await page.$$('.select-level-buttons .level-pair')).length === 18 && await page.isVisible('#level1') && !(await page.isVisible('#level2')), 'リズムは 18レベル。さいしょは ちょうせい だけ');
+    ok((await page.$$('.select-level-buttons .level-pair')).length === 20 && await page.isVisible('#level1') && !(await page.isVisible('#level2')), 'リズムは 20レベル。さいしょは ちょうせい だけ');
     const tabs = await page.$$eval('.level-tabs .level-tab', l => l.map(t => ({ text: t.textContent, locked: t.classList.contains('locked'), on: t.classList.contains('on') })));
-    ok(tabs.length === 6 && tabs[0].on && !tabs[0].locked && tabs.slice(1).every(t => t.locked && t.text.startsWith('🔒')), `まとまりの タブ：じゅんび だけ ひらいている（${tabs.map(t => t.text).join('・')}）`);
+    ok(tabs.length === 7 && tabs[0].on && !tabs[0].locked && tabs.slice(1).every(t => t.locked && t.text.startsWith('🔒')), `まとまりの タブ：じゅんび だけ ひらいている（${tabs.map(t => t.text).join('・')}）`);
     await page.click('.level-tab[data-group="beat"]'); await page.waitForTimeout(100);
     ok(await page.isVisible('#level1') && await page.$eval('.level-tab[data-group="prep"]', t => t.classList.contains('on')), 'ひらいていない タブは おせない');
     // しょうせつの つくりかた
@@ -2249,6 +2249,111 @@ async function answerAll(page) {
       return n;
     });
     ok(cal === 0, `ちょうせいは 楽器を えらんでも いつもの 音（${cal}）`);
+    ok(errors().length === 0, `エラーなし ${errors().join(' / ')}`);
+    await page.close();
+  }
+
+  // 29-6. つくる（段5。⑥）：カードを ならべて リズムを つくる → いつもの ように えんそう。
+  //       手札 6まい（タイ・ふてんの カードを かならず）・タップで あいている ところへ・ドラッグで おく／うごかす／そとへ おとすと とる・
+  //       おまかせ・できた → がくふ・つくりなおす・ドロップを とると あたらしい カード。8しょうせつは 2しょうせつ＋1しょうせつを じゆうに
+  {
+    const make18 = { ...rhythmAll, rhythm_coins_17: JSON.stringify(Array(3).fill({ image: '/img/Lmaru.png' })), rhythm_coins_18: JSON.stringify(Array(3).fill({ image: '/img/Lmaru.png' })) };
+    const { page, errors } = await openPage(browser, 'index.html#/rhythm', make18);
+    await setBpm(page, 200);
+    ok(await page.isVisible('.level-tab[data-group="make"]') && await page.textContent('.level-tab[data-group="make"]') === '⑥ つくる', '⑥ つくる の タブ');
+    await page.click('.level-tab[data-group="make"]'); await page.waitForTimeout(100);
+    ok(await page.isVisible('#level19') && !(await page.isVisible('#level20')), '8ぶの6びょうしの ドロップ 3こで「つくる」が ひらく（8しょうせつは まだ）');
+    await page.click('#level19'); await page.waitForTimeout(300);
+    const st = () => page.evaluate(() => ({
+      making: document.getElementById('rhythmScreen').classList.contains('making'),
+      slots: document.querySelectorAll('#rhythmMakeSlots [data-slot]').length,
+      placed: rhythm.maker ? rhythm.maker.placed.map(p => `${p.start}:${p.card.id}`).join(',') : null,
+      done: document.getElementById('rhythmMakeDone').disabled,
+      hand: document.querySelectorAll('#rhythmMakeHand .rm-card').length,
+    }));
+    const first = await st();
+    const hand = await page.evaluate(() => rhythm.maker.hand.map(c => ({ from: c.from, size: c.size, cells: c.bars.flat().join(' ') })));
+    ok(first.making && first.slots === 4 && first.hand === 6 && first.placed === '' && first.done && !(await page.isVisible('#rhythmStart')), `カードを ならべる 画面（4わく・手札 6まい・できたは おせない。${JSON.stringify(first)}）`);
+    ok(hand.every(c => c.size === 1) && hand.some(c => c.from === 12 && /tqe|tqq|tee/.test(c.cells)) && hand.some(c => c.from === 13 && /dq/.test(c.cells)),
+      `手札は 1しょうせつ・タイと ふてんの カードが かならず ある（${JSON.stringify(hand)}）`);
+    // タップ：あいている はじめの ところへ
+    await page.click('#rhythmMakeHand .rm-card[data-card="0"]'); await page.waitForTimeout(50);
+    ok((await st()).placed === '0:0', `手札を タップすると あいている はじめの わくへ（${(await st()).placed}）`);
+    // ドラッグ：手札 → 4ばんめの わく
+    const drag = async (from, to) => {
+      const a = await page.$eval(from, e => { const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
+      const b = await page.$eval(to, e => { const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
+      await page.mouse.move(...a); await page.mouse.down();
+      await page.mouse.move(a[0] + 20, a[1] + 10, { steps: 3 }); await page.mouse.move(...b, { steps: 6 });
+      await page.mouse.up(); await page.waitForTimeout(60);
+    };
+    await drag('#rhythmMakeHand .rm-card[data-card="1"]', '#rhythmMakeSlots [data-slot="3"]');
+    ok((await st()).placed === '0:0,3:1', `ドラッグで すきな わくへ（${(await st()).placed}）`);
+    await drag('#rhythmMakeSlots [data-placed="3"]', '#rhythmMakeSlots [data-slot="1"]');
+    ok((await st()).placed === '0:0,1:1', `ならべた カードを ドラッグで うごかす（${(await st()).placed}）`);
+    await drag('#rhythmMakeHand .rm-card[data-card="2"]', '#rhythmMakeSlots [data-placed="0"]');
+    ok((await st()).placed === '0:2,1:1', `カードの 上に おくと いれかわる（${(await st()).placed}）`);
+    await drag('#rhythmMakeSlots [data-placed="1"]', '#rhythmMakeHand');
+    ok((await st()).placed === '0:2', `わくの そとへ おとすと とる（${(await st()).placed}）`);
+    await page.click('#rhythmMakeSlots [data-placed="0"]'); await page.waitForTimeout(50);
+    ok((await st()).placed === '', 'ならべた カードを タップすると とる');
+    // おまかせ → できた → がくふ
+    await page.click('#rhythmMakeAuto'); await page.waitForTimeout(50);
+    const auto = await st();
+    ok(auto.placed.split(',').length === 4 && !auto.done, `おまかせで ぜんぶ うまる（${auto.placed}）`);
+    const made = await page.evaluate(() => JSON.stringify(rhythm.maker.placed.flatMap(p => p.card.bars)));
+    await page.click('#rhythmMakeDone'); await page.waitForTimeout(300);
+    const ready = await page.evaluate(() => ({ making: document.getElementById('rhythmScreen').classList.contains('making'), bars: JSON.stringify(rhythm.run.bars),
+      remake: getComputedStyle(document.getElementById('rhythmRemake')).display !== 'none', tempos: document.querySelectorAll('#rhythmTempos .rhythm-tempo').length }));
+    ok(!ready.making && ready.bars === made && ready.remake && ready.tempos === 2 && await page.isVisible('#rhythmStart') && /できた/.test(await page.textContent('#rhythmMessage')),
+      `できた → つくった リズムの がくふで おてほん・スタート（はやさも えらべる。${JSON.stringify({ ...ready, bars: undefined })}）`);
+    // つくりなおす：ならべた カードは のこる
+    await page.click('#rhythmRemake'); await page.waitForTimeout(200);
+    const again = await st();
+    ok(again.making && again.placed === auto.placed, `つくりなおすと ならべた カードの まま もどる（${again.placed}）`);
+    await page.click('#rhythmMakeDone'); await page.waitForTimeout(300);
+    // ぜんぶ ぴったり → 金。つぎは あたらしい カード
+    await page.click('#rhythmStart'); await page.waitForTimeout(100);
+    await page.evaluate(() => {
+      const run = rhythm.run, off = rhythmOffset();
+      run.tl.targets.forEach(tg => { rhythmPress(run.start + tg.t + off); rhythmRelease(run.start + tg.t + (tg.end - tg.t) * 0.9 + off); });
+    });
+    await waitDone(page); await page.waitForTimeout(300);
+    const res = await page.evaluate(() => ({ outcome: rhythm.run.outcome, made: rhythm.made, button: document.querySelector('#completionModal button[onclick="retryLevel()"]').textContent,
+      drops: JSON.parse(localStorage.getItem('rhythm_coins_19') || '[]').length }));
+    ok(res.outcome === 'gold' && res.made === null && res.button === 'あたらしく つくる' && res.drops === 1, `つくった リズムを えんそうして 金・ボタンは「あたらしく つくる」（${JSON.stringify(res)}）`);
+    const oldHand = JSON.stringify(hand);
+    await page.click('#completionModal button[onclick="retryLevel()"]'); await page.waitForTimeout(300);
+    const fresh = await st();
+    const newHand = await page.evaluate(() => JSON.stringify(rhythm.maker.hand.map(c => ({ from: c.from, size: c.size, cells: c.bars.flat().join(' ') }))));
+    ok(fresh.making && fresh.placed === '' && newHand !== oldHand, 'つぎは あたらしい 手札で つくる');
+    ok(errors().length === 0, `エラーなし ${errors().join(' / ')}`);
+    await page.close();
+  }
+  // 29-7. つくる 8しょうせつ：2しょうせつ と 1しょうせつの カードを じゆうに。はみだす ところには おけない・かさなると どける。よこながは 4しょうせつ × 2行
+  {
+    const make19 = { ...rhythmAll };
+    for (let l = 17; l <= 19; l++) make19[`rhythm_coins_${l}`] = JSON.stringify(Array(3).fill({ image: '/img/Lmaru.png' }));
+    const { page, errors } = await openPage(browser, 'index.html#/rhythm', make19);
+    await page.click('.level-tab[data-group="make"]'); await page.waitForTimeout(100);
+    await page.click('#level20'); await page.waitForTimeout(300);
+    const r = await page.evaluate(() => {
+      const m = rhythm.maker, two = m.hand.find(c => c.size === 2), one = m.hand.find(c => c.size === 1);
+      const out = { sizes: m.hand.map(c => c.size).sort().join(''), slots: document.querySelectorAll('#rhythmMakeSlots [data-slot]').length };
+      out.edge = rhythmMakePlace(two, 7);                      // 8しょうせつめから 2しょうせつは はみだす
+      out.odd = rhythmMakePlace(two, 3);                       // 4〜5しょうせつめ（じゆうに）
+      out.after = m.placed.map(p => `${p.start}+${p.card.size}`).join(',');
+      rhythmMakePlace(one, 4);                                 // 5しょうせつめに 1しょうせつ → 2しょうせつの カードは どく
+      out.over = m.placed.map(p => `${p.start}+${p.card.size}`).join(',');
+      out.twoBars = two.bars.length === 2 && two.bars.every(b => b.length);
+      return out;
+    });
+    ok(r.sizes === '111222' && r.slots === 8 && r.twoBars, `手札は 2しょうせつ 3まい・1しょうせつ 3まい、わくは 8（${JSON.stringify(r)}）`);
+    ok(!r.edge && r.odd && r.after === '3+2' && r.over === '4+1', `はみだす ところには おけない・どこからでも おける・かさなると どける（${JSON.stringify(r)}）`);
+    await page.click('#rhythmMakeAuto'); await page.waitForTimeout(50);
+    await page.click('#rhythmMakeDone'); await page.waitForTimeout(300);
+    const play = await page.evaluate(() => ({ bars: rhythm.run.bars.length, perRow: rhythm.run.layout.perRow, rows: rhythm.run.layout.rows }));
+    ok(play.bars === 8 && play.perRow === 4 && play.rows === 2, `8しょうせつの がくふ（よこながは 4しょうせつ × 2行。${JSON.stringify(play)}）`);
     ok(errors().length === 0, `エラーなし ${errors().join(' / ')}`);
     await page.close();
   }
