@@ -248,6 +248,32 @@ const command = (page, c) => page.evaluate(c => { const t = document.getElementB
     await ctx.close();
   }
 
+  // タマのセリフは、タマのロゴやレベルのボタンの うしろに まわらない（どの画面でも いちばん手前）
+  for (const mode of ['add', 'sub', 'multi', 'hundredgrid']) {
+    const ctx = await newCtx();
+    const { page } = await openPage(ctx, `index.html#/${mode}`);
+    const hidden = await page.evaluate(() => {
+      let count = 0;
+      for (const areaType of ['S', 'M', 'L']) {
+        for (let k = 0; k < 5; k++) {
+          displayComment({ areaType, text: 'てまえに でるかな？<br>２ぎょうめの セリフ' });
+          const bubble = document.querySelector('.speech-bubble');
+          bubble.style.pointerEvents = 'auto'; // しらべる ときだけ、あたり判定を つける
+          const r = bubble.getBoundingClientRect();
+          for (const fx of [0.1, 0.5, 0.9]) for (const fy of [0.2, 0.5, 0.8]) {
+            const e = document.elementFromPoint(r.x + r.width * fx, r.y + r.height * fy);
+            if (e && !bubble.contains(e)) count++;
+          }
+        }
+      }
+      return count;
+    });
+    ok(hidden === 0, `${mode}：タマのセリフが いちばん手前に出る`);
+    await page.evaluate(() => displayComment({ areaType: 'M', text: 'あたらしい セリフ' }));
+    ok(await page.$eval('.speech-bubble', e => getComputedStyle(e).pointerEvents === 'none'), `${mode}：セリフの下の ボタンも おせる`);
+    await ctx.close();
+  }
+
   // 百マス：/delete で関連データが全部消えてリロード、Lv6 スライダー保存
   {
     const ctx = await newCtx();

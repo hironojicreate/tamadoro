@@ -603,7 +603,8 @@ footer p {
     border: 3px solid #d9d2fb; /* うすいむらさきのふち */
     border-radius: 1.4em;
     filter: drop-shadow(10px 10px 10px rgba(0, 0, 0, 0.5));
-    z-index: 1;
+    z-index: 9000; /* どの画面でも、タマのロゴ・レベルのボタン・ドロップより手前に出す（いつでも読めるように） */
+    pointer-events: none; /* 手前にあっても、下のボタンやタマはふつうに押せる */
     opacity: 1;
     transition: opacity 0.3s ease-out;
 }
