@@ -15,6 +15,9 @@ async function openPage(browser, path, storage = {}) {
   return { page, errors: () => errors.filter(e => !/gstatic|googleapis|googletagmanager|jsdelivr|ERR_FAILED/.test(e)) };
 }
 const press = (page, k) => page.keyboard.press(String(k));
+// クリアすると ドロップが とんできて 画面に のこる。ドロップは 手で うごかせるので、たまたま ボタンの 上に のると
+//   マウスの クリックが ドロップに あたって ボタンが おせない。ドロップの ばしょに かかわらず ボタンを おす
+const pressButton = (page, selector) => page.dispatchEvent(selector, 'click');
 const answer = async page => page.evaluate(() => problemState.answer);
 async function answerCorrect(page) {
   const a = await answer(page);
@@ -102,12 +105,12 @@ async function answerCorrect(page) {
     await page.click('button#level1'); await page.waitForTimeout(900);
     for (let i = 0; i < 9; i++) await answerCorrect(page);
     ok(await page.$eval('#completionModal', e => e.style.display) === 'flex', 'かけざん 1のだん クリア');
-    await page.click('#completionModal button >> nth=0'); await page.waitForTimeout(900);
+    await pressButton(page, '#completionModal button >> nth=0'); await page.waitForTimeout(900);
     for (let i = 0; i < 3; i++) { const a = await answer(page); await press(page, (a + 1) % 10); await page.waitForTimeout(80); }
     ok(await page.$eval('#mistakeModal', e => e.style.display) === 'flex', 'かけざんは3回でミスモーダル');
     const m = await page.$eval('#mistakeList li', e => e.textContent);
     ok(m.includes('×'), `かけざんの間違い表示: ${m}`);
-    await page.click('#mistakeModal button >> nth=1'); await page.waitForTimeout(500);
+    await pressButton(page, '#mistakeModal button >> nth=1'); await page.waitForTimeout(500);
     // rescue
     await page.evaluate(() => { document.getElementById('rescueModal').style.display = 'block'; });
     await page.check('#rescueDan3');
@@ -163,7 +166,7 @@ async function answerCorrect(page) {
   // 9. index の隠しボタン：1回目のタップで切り替わる
   {
     const { page } = await openPage(browser, 'index.html');
-    ok(await page.$eval('#version', e => e.textContent) === 'Ver.6.3.109', 'バージョン表記');
+    ok(await page.$eval('#version', e => e.textContent) === 'Ver.6.3.110', 'バージョン表記');
     await page.click('#version');
     ok(await page.isVisible('#homeHundredgrid'), 'Ver をタップしても百マスは消えない');
     await page.close();
